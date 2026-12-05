@@ -25,6 +25,7 @@ entity gba_top is
       GBA_on                : in     std_logic;  -- switching from off to on = reset
       GBA_lockspeed         : in     std_logic;  -- 1 = 100% speed, 0 = max speed
       GBA_stable_ff_video   : in     std_logic;  -- 1 = hold HBlank in fast forward until drawer is idle
+      GBA_ff_speed          : in     std_logic_vector(1 downto 0) := "00"; -- fast-forward cap while GBA_lockspeed = 0: 00 = unlimited, 01 = 1.5x, 10 = 2x, 11 = 3x
       GBA_cputurbo          : in     std_logic;  -- 1 = cpu free running, all other 16 mhz
       GBA_flash_1m          : in     std_logic;  -- 1 when string "FLASH1M_V" is anywhere in gamepak
       CyclePrecalc          : in     std_logic_vector(15 downto 0); -- 100 seems to be ok to keep fullspeed for all games
@@ -320,6 +321,11 @@ architecture arch of gba_top is
    
    signal cycles_ahead    : integer range 0 to 131071 := 0;
    signal cycles_16_100   : integer range 0 to (SPEEDDIV - 1) := 0;
+   -- Throttled fast-forward: the cycle pacer stays active while GPU/sound run
+   -- their fast-forward paths (GBA_lockspeed = 0). Divider limit 5 (/6) = 1x,
+   -- 3 (/4) = 1.5x, 2 (/3) = 2x, 1 (/2) = 3x of 16.78 MHz at clk100 = 100.66 MHz.
+   signal pace_active     : std_logic;
+   signal pace_div_limit  : integer range 0 to (SPEEDDIV - 1);
    signal new_missing     : std_logic := '0';
    signal new_exact_cycle : std_logic := '0';
    signal CyclesVsync     : unsigned(31 downto 0) := (others => '0');
@@ -946,6 +952,12 @@ begin
    end process;
    
    ------------- cycling
+   pace_active    <= '1' when (GBA_lockspeed = '1' or GBA_ff_speed /= "00") else '0';
+   pace_div_limit <= SPEEDDIV - 1 when GBA_lockspeed = '1'  else
+                     3            when GBA_ff_speed = "01" else
+                     2            when GBA_ff_speed = "10" else
+                     1;
+
    process (clk100)
       variable new_cycles_ahead : integer range 0 to 1023;
    begin
@@ -959,7 +971,7 @@ begin
             new_cycles_ahead := new_cycles_ahead + to_integer(new_cycles);
          end if;
          
-         if (cycles_16_100 < (SPEEDDIV - 1)) then
+         if (cycles_16_100 < pace_div_limit) then
             cycles_16_100 <= cycles_16_100 + 1;
          else
             cycles_16_100   <= 0;
@@ -970,7 +982,7 @@ begin
                new_missing <= '1';
             end if;
          end if;
-         if (GBA_lockspeed = '1') then
+         if (pace_active = '1') then
             cycles_ahead <= new_cycles_ahead;
          else
             cycles_ahead <= 0;
@@ -979,7 +991,7 @@ begin
          gba_step <= '0';
          if (DEBUG_NOCPU = '0' and sleep_savestate = '0' and sleep_external = '0' and
             gpu_render_stall = '0' and
-            (GBA_lockspeed = '0' or GBA_cputurbo = '1' or cycles_ahead < unsigned(CyclePrecalc))) then
+            (pace_active = '0' or GBA_cputurbo = '1' or cycles_ahead < unsigned(CyclePrecalc))) then
             gba_step <= '1';
          end if;
       
