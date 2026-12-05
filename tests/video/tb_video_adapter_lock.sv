@@ -2,7 +2,7 @@
 // Raster phase-lock regression for video_adapter.sv.
 // A GPU model writes frame IDs into the framebuffer at an arbitrary phase
 // against the free-running raster. The test fails on torn frames, frame
-// lengths outside 227..229 lines, or if line 0 is not read 0.1..0.4 ms after
+// lengths outside 227..229 lines, or if line 0 is not read 0.1..0.5 ms after
 // the GPU wrote it once the lock has settled.
 module tb_video_adapter_lock;
   parameter integer START_LINE = 20;    // GPU phase offset at start, in lines (raster vs GPU)
@@ -97,7 +97,7 @@ module tb_video_adapter_lock;
     #( FRAMES * 70224.0 * 24 * 9.934 );
     $display("tear pixels after first frame: %0d, bad frame lengths: %0d, final lag %0.3f ms",
              tears, bad_len, last_lag);
-    if (tears != 0 || bad_len != 0 || last_lag < 0.1 || last_lag > 0.4)
+    if (tears != 0 || bad_len != 0 || last_lag < 0.1 || last_lag > 0.5)
       $fatal(1, "raster phase lock FAILED");
     $display("PASS");
     $finish;

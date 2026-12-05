@@ -22,7 +22,7 @@
 // first framebuffer write of each GPU frame (pixel_addr == 0) is compared
 // with the raster position. The raster is steered by adding or dropping one
 // line of vertical back porch per frame (V_TOTAL 227..229) until line 0 is
-// read LOCK_LINES lines after the GPU starts writing it. Both clocks come
+// read about LOCK_LINES lines after the GPU starts writing it. Both clocks come
 // from the same PLL (clk_sys = 12 x clk_vid), so once locked the phase only
 // moves with pacer jitter and the steering stays idle.
 
@@ -61,12 +61,15 @@ module video_adapter (
     localparam int unsigned FB_PIXELS = H_ACTIVE * V_ACTIVE;
 
     // Phase lock target: raster reads line 0 LOCK_LINES lines after the GPU
-    // writes pixel 0. Deadband +/- LOCK_DEADBAND dots, so the lock settles
-    // at 2..4 lines (~0.15..0.3 ms) behind the GPU.
-    localparam int unsigned LOCK_LINES    = 3;
-    localparam int unsigned LOCK_DEADBAND = H_TOTAL;
-    localparam int unsigned F_TOTAL       = H_TOTAL * V_TOTAL;           // 70,224 dots
-    localparam int unsigned LOCK_TARGET   = F_TOTAL - LOCK_LINES * H_TOTAL;
+    // writes pixel 0, i.e. the raster is on line LOCK_LINE when the GPU frame
+    // starts. Deadband +/- 1 line, compared on v_count only (no dot counter,
+    // to keep the ALM cost minimal), so the lock settles
+    // 3..6 lines (~0.2..0.45 ms) behind the GPU, leaving the drawer slack.
+    localparam int unsigned LOCK_LINES    = 4;
+    localparam int unsigned LOCK_LINE     = V_TOTAL - LOCK_LINES;        // 224
+    // Error wrapped to (-V_TOTAL/2, V_TOTAL/2]: raster ahead by 2..114 lines
+    // means v_count in [LOCK_LINE + 2, V_TOTAL + 1] or [0, AHEAD_WRAP_MAX].
+    localparam int unsigned AHEAD_WRAP_MAX = LOCK_LINE + V_TOTAL / 2 - V_TOTAL;  // 110
 
     // === Framebuffer (dual-clock BRAM) ===
     // 38,400 x 18-bit ~ 86 KB ~ 30 M10K blocks
@@ -109,25 +112,20 @@ module video_adapter (
     // === Raster Scan Counters (clk_vid domain, advance on vid_ce) ===
     reg [8:0]  h_count;  // 0 to 307
     reg [7:0]  v_count;  // 0 to 226..228 (V_TOTAL - 1 +/- 1 while steering)
-    reg [16:0] f_count;  // dot position in frame, 0 to F_TOTAL - 1 (+/- one line)
 
     // Steering request for the current raster frame: 01 = add a line, 10 = drop a line
     reg [1:0]  steer;
     wire [7:0] v_last = steer[0] ? 8'(V_TOTAL) :
                         steer[1] ? 8'(V_TOTAL - 2) : 8'(V_TOTAL - 1);
 
-    // Phase error at GPU frame start, wrapped to (-F/2, F/2]: > 0 = raster ahead
-    wire signed [17:0] lock_err_raw = $signed({1'b0, f_count}) - $signed(18'(LOCK_TARGET));
-    wire signed [17:0] lock_err =
-        (lock_err_raw >  $signed(18'(F_TOTAL / 2))) ? lock_err_raw - $signed(18'(F_TOTAL)) :
-        (lock_err_raw <= -$signed(18'(F_TOTAL / 2))) ? lock_err_raw + $signed(18'(F_TOTAL)) :
-        lock_err_raw;
+    // Phase decision at GPU frame start
+    wire raster_ahead  = (v_count >= 8'(LOCK_LINE + 2)) || (v_count <= 8'(AHEAD_WRAP_MAX));
+    wire raster_behind = (v_count >  8'(AHEAD_WRAP_MAX)) && (v_count <= 8'(LOCK_LINE - 2));
 
     always @(posedge clk_vid) begin
         if (reset) begin
             h_count <= 0;
             v_count <= 0;
-            f_count <= 0;
             steer   <= 2'b00;
         end else begin
             if (vid_ce) begin
@@ -135,15 +133,12 @@ module video_adapter (
                     h_count <= 0;
                     if (v_count >= v_last) begin
                         v_count <= 0;
-                        f_count <= 0;
                         steer   <= 2'b00;  // one line per frame at most
                     end else begin
                         v_count <= v_count + 1'b1;
-                        f_count <= f_count + 1'b1;
                     end
                 end else begin
                     h_count <= h_count + 1'b1;
-                    f_count <= f_count + 1'b1;
                 end
             end
 
@@ -152,9 +147,9 @@ module video_adapter (
             // pulse never change. A request that arrives after line 226 is
             // simply absorbed by the >= compare and re-measured next frame.
             if (gpu_frame_start && lock_en_sync[1] && steer == 2'b00) begin
-                if (lock_err > $signed(18'(LOCK_DEADBAND)))
+                if (raster_ahead)
                     steer <= 2'b01;      // raster ahead -> lengthen this frame
-                else if (lock_err < -$signed(18'(LOCK_DEADBAND)))
+                else if (raster_behind)
                     steer <= 2'b10;      // raster behind -> shorten this frame
             end
         end
