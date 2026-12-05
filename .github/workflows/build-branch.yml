@@ -43,6 +43,16 @@ jobs:
             --github-summary "$GITHUB_STEP_SUMMARY" \
             --allow-experimental-branch
 
+      - name: Print hold paths and entity utilization (diagnostic)
+        if: always()
+        run: |
+          echo "=== Worst hold paths ==="
+          head -n 200 build_output/reports/ap_core.sta.paths_hold.rpt || true
+          echo "=== Fitter resource utilization by entity (depth <= 4) ==="
+          awk '/; Fitter Resource Utilization by Entity/{f=1} f&&/^; Fitter Resource Usage Summary|^; Delay Chain/{f=0} f' \
+            src/fpga/build/output_files/ap_core.fit.rpt \
+            | grep -E '^; (\||    ? ?\||        ? ?\||            ? ?\||Compilation|Logic|Hierarchy)' | cut -c1-200 | head -n 300 || true
+
       - name: Enforce timing and report gates
         run: |
           scripts/print_timing.sh \
