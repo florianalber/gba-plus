@@ -5,10 +5,10 @@
       "platform_ids": [
         "gba"
       ],
-      "shortname": "GBA",
-      "description": "GBA with RTC, save states and fast-forward",
-      "author": "K3V",
-      "url": "https://github.com/K3v-68/k3v-gba",
+      "shortname": "GBAPlus",
+      "description": "GBA Plus: K3V GBA fork with 2x fast-forward",
+      "author": "florianalber",
+      "url": "https://github.com/florianalber/k3v-gba",
       "version": "0.1.5",
       "date_release": "2026-08-14"
     },

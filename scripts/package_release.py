@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Iterable
 
 
-CORE_DIRECTORY = "K3V.GBA"
-CORE_AUTHOR = "K3V"
-CORE_SHORTNAME = "GBA"
-ARCHIVE_BASENAME = "K3V.GBA"
+CORE_DIRECTORY = "florianalber.GBAPlus"
+CORE_AUTHOR = "florianalber"
+CORE_SHORTNAME = "GBAPlus"
+ARCHIVE_BASENAME = "florianalber.GBAPlus"
 PLATFORM_ID = "gba"
 PACKAGE_ROOTS = ("Assets", "Cores", "Platforms")
 PACKAGE_DIRECTORIES = (
@@ -269,7 +269,7 @@ def require_complete_evidence(project_root: Path) -> None:
         project_root / "build_output/postbuild-freshness.txt",
         project_root / "test_results.txt",
         project_root / "diff-summary.txt",
-        project_root / "dist/evidence/K3V.GBA-import-to-v0.1.0.patch",
+        project_root / "dist/evidence/florianalber.GBAPlus-import-to-v0.1.0.patch",
         project_root / "dist/evidence/source-status.txt",
         project_root / "dist/evidence/source-sha256.txt",
         project_root / "dist/evidence/test-results.txt",

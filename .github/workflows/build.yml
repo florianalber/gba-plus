@@ -29,7 +29,7 @@ jobs:
       - name: Bump version
         id: version
         run: |
-          CURRENT=$(jq -r '.core.metadata.version' pkg/Cores/K3V.GBA/core.json)
+          CURRENT=$(jq -r '.core.metadata.version' pkg/Cores/florianalber.GBAPlus/core.json)
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
           case "${{ inputs.bump }}" in
             major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
@@ -37,8 +37,8 @@ jobs:
             patch) PATCH=$((PATCH + 1)) ;;
           esac
           NEW="${MAJOR}.${MINOR}.${PATCH}"
-          jq --arg v "$NEW" '.core.metadata.version = $v' pkg/Cores/K3V.GBA/core.json > tmp.json && mv tmp.json pkg/Cores/K3V.GBA/core.json
-          jq --arg d "$(date -u +%Y-%m-%d)" '.core.metadata.date_release = $d' pkg/Cores/K3V.GBA/core.json > tmp.json && mv tmp.json pkg/Cores/K3V.GBA/core.json
+          jq --arg v "$NEW" '.core.metadata.version = $v' pkg/Cores/florianalber.GBAPlus/core.json > tmp.json && mv tmp.json pkg/Cores/florianalber.GBAPlus/core.json
+          jq --arg d "$(date -u +%Y-%m-%d)" '.core.metadata.date_release = $d' pkg/Cores/florianalber.GBAPlus/core.json > tmp.json && mv tmp.json pkg/Cores/florianalber.GBAPlus/core.json
           echo "version=$NEW" >> "$GITHUB_OUTPUT"
           echo "Bumped $CURRENT -> $NEW"
 
@@ -100,13 +100,13 @@ jobs:
             build_output/reports/ap_core.sta.snapshot_cdc_net_delay.rpt
 
       - name: Reverse bitstream
-        run: python3 scripts/reverse_bitstream.py src/fpga/build/output_files/ap_core.rbf pkg/Cores/K3V.GBA/bitstream.rbf_r
+        run: python3 scripts/reverse_bitstream.py src/fpga/build/output_files/ap_core.rbf pkg/Cores/florianalber.GBAPlus/bitstream.rbf_r
 
       - name: Commit version bump
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add pkg/Cores/K3V.GBA/core.json
+          git add pkg/Cores/florianalber.GBAPlus/core.json
           git commit -m "release v${{ steps.version.outputs.version }}"
 
       - name: Package release zip
@@ -126,9 +126,9 @@ jobs:
           tag_name: v${{ steps.version.outputs.version }}
           name: v${{ steps.version.outputs.version }}
           files: |
-            dist/K3V.GBA_${{ steps.version.outputs.version }}.zip
-            dist/K3V.GBA_${{ steps.version.outputs.version }}.zip.sha256
-            dist/K3V.GBA_${{ steps.version.outputs.version }}.provenance.json
+            dist/florianalber.GBAPlus_${{ steps.version.outputs.version }}.zip
+            dist/florianalber.GBAPlus_${{ steps.version.outputs.version }}.zip.sha256
+            dist/florianalber.GBAPlus_${{ steps.version.outputs.version }}.provenance.json
           generate_release_notes: true
 
       - name: Extract timing closure failures

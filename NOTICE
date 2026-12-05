@@ -11,6 +11,9 @@ Source lineage retained for copyright and license compliance:
 - Pocket-port import:
   https://github.com/mincer-ray/openfpga-GBA
   tag v0.6.2, commit b08568fa60ff6f5f918cca5763f5b1923ed2d3db
+- GBA Plus (florianalber) fork of K3V GBA v0.1.5:
+  https://github.com/K3v-68/k3v-gba
+  Changes: throttled fast-forward speed setting and renamed core identity.
 - K3V GBA RTC, save-path, PSRAM, validation, packaging, artwork, and build
   changes begin with release v0.1.0.
 

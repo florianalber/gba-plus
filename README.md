@@ -1,4 +1,9 @@
-# K3V GBA for Analogue Pocket
+# GBA Plus for Analogue Pocket
+
+GBA Plus is a fork of [K3V GBA](https://github.com/K3v-68/k3v-gba) by K3V. It adds a
+throttled fast-forward speed setting (Unlimited, 1.5x, 2x, 3x; default 2x) under
+**Fast Forward Speed** in the core settings. Everything below describes the K3V
+base unless stated otherwise.
 
 ![K3V GBA emblem](artwork/k3v-gba-emblem-master.png)
 
@@ -83,7 +88,7 @@ loading games that do not need it.
 
 ## Installation
 
-1. Download the latest `K3V.GBA_<version>.zip` release package.
+1. Download the latest `florianalber.GBAPlus_<version>.zip` release package.
 2. Merge its `Assets/`, `Cores/`, and `Platforms/` folders into the root of the
    Pocket SD card.
 3. Put ROMs and `gba_bios.bin` in `/Assets/gba/common/`.
@@ -133,7 +138,7 @@ Build and package:
 ```
 
 On Windows PowerShell, use `./scripts/build.ps1`. A successful build creates
-`dist/K3V.GBA_<version>.zip` plus SHA-256 and provenance sidecars.
+`dist/florianalber.GBAPlus_<version>.zip` plus SHA-256 and provenance sidecars.
 
 ## Upstream projects
 

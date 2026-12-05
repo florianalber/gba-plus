@@ -120,7 +120,7 @@ def main() -> int:
     master_path = root / "artwork/k3v-gba-emblem-master.png"
     icon_png = root / "artwork/k3v-gba-icon-36.png"
     preview_png = root / "artwork/k3v-gba-icon-preview.png"
-    icon_bin = root / "pkg/Cores/K3V.GBA/icon.bin"
+    icon_bin = root / "pkg/Cores/florianalber.GBAPlus/icon.bin"
 
     try:
         with Image.open(master_path) as master:
