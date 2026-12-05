@@ -1710,6 +1710,8 @@ video_adapter video_out (
 // Audio outputs — driven by gba_top
 wire [15:0] sound_out_left;
 wire [15:0] sound_out_right;
+wire [15:0] ff_audio_l;     // fast-forward audio (ff_audio_ola, Section 6)
+wire [15:0] ff_audio_r;
 
 audio_mixer #(
     .DW     ( 16 ),
@@ -1721,8 +1723,8 @@ audio_mixer #(
     .vol_att    ( 4'd0 ),
     .mix        ( 2'd0 ),
     .is_signed  ( 1'b1 ),
-    .core_l     ( fast_forward ? 16'h0 : sound_out_left ),
-    .core_r     ( fast_forward ? 16'h0 : sound_out_right ),
+    .core_l     ( ff_audio_l ),
+    .core_r     ( ff_audio_r ),
     .audio_mclk ( audio_mclk ),
     .audio_lrck ( audio_lrck ),
     .audio_dac  ( audio_dac )
@@ -1788,6 +1790,25 @@ end
 wire fast_forward = (ff_mode_s == 2'd2) ? 1'b0 :            // Disabled
                     (ff_mode_s == 2'd1) ? ff_toggle_state :  // Toggle
                     ff_button;                               // Hold (default)
+
+// Fast-forward audio: throttled speeds keep normal pitch via granular
+// overlap-add; unlimited fast-forward stays muted as before.
+wire ff_audio_enable = fast_forward && (ff_speed_s != 2'd0);
+wire signed [15:0] ff_ola_l, ff_ola_r;
+
+ff_audio_ola ff_audio (
+    .clk    ( clk_sys ),
+    .reset  ( reset_gba ),
+    .enable ( ff_audio_enable ),
+    .speed  ( ff_speed_s ),
+    .in_l   ( sound_out_left ),
+    .in_r   ( sound_out_right ),
+    .out_l  ( ff_ola_l ),
+    .out_r  ( ff_ola_r )
+);
+
+assign ff_audio_l = (fast_forward && !ff_audio_enable) ? 16'h0 : ff_ola_l;
+assign ff_audio_r = (fast_forward && !ff_audio_enable) ? 16'h0 : ff_ola_r;
 
 
 // ============================================================
@@ -1865,7 +1886,7 @@ gba_top #(
     .Softmap_GBA_WRam_ADDR   (131072),
     .Softmap_GBA_Gamerom_ADDR(0),
     .Softmap_SaveState_ADDR  (0),
-    .turbosound              (1'b1)
+    .turbosound              (1'b0)   // MiSTer mono FIFO unused: FF audio comes from ff_audio_ola
 ) gba (
     .clk100              ( clk_sys ),
     // Settings
