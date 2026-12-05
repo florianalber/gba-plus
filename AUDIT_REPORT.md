@@ -5,7 +5,7 @@
 - Imported Pocket-port snapshot: see `NOTICE`
 - Exact import commit: `b08568fa60ff6f5f918cca5763f5b1923ed2d3db`
 - Core directory/ID: `Cores/florianalber.GBAPlus`
-- Display name: `K3V GBA`
+- Display name: `GBA Plus` (fork of K3V GBA)
 - First K3V release: `0.1.0`
 
 ## RTC audit and fixes
