@@ -123,6 +123,17 @@ def main() -> int:
         root,
         [
             python,
+            "tests/video/run.py",
+            "--iverilog",
+            iverilog,
+            "--vvp",
+            vvp,
+        ],
+    )
+    run(
+        root,
+        [
+            python,
             "tests/audio/run.py",
             "--iverilog",
             iverilog,

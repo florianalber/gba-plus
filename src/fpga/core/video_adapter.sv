@@ -15,6 +15,16 @@
 // Timing:  308 dots/line (240 active + 68 blank)
 //          228 lines/frame (160 active + 68 blank)
 //          Frame rate: 4,194,304 / (308 x 228) = 59.7275 Hz
+//
+// Phase lock (input lag): the raster scan used to free-run from PLL lock, so
+// its phase against the GPU was arbitrary and added 0..1 frame of latency
+// (re-randomised after every pause, save state or fast-forward). Now the
+// first framebuffer write of each GPU frame (pixel_addr == 0) is compared
+// with the raster position. The raster is steered by adding or dropping one
+// line of vertical back porch per frame (V_TOTAL 227..229) until line 0 is
+// read about LOCK_LINES lines after the GPU starts writing it. Both clocks come
+// from the same PLL (clk_sys = 12 x clk_vid), so once locked the phase only
+// moves with pacer jitter and the steering stays idle.
 
 module video_adapter (
     input  wire        clk_sys,       // ~100.66 MHz - GPU write domain
@@ -25,6 +35,7 @@ module video_adapter (
     input  wire [15:0] pixel_addr,    // 0-38399 (linear: row*240 + col)
     input  wire [17:0] pixel_data,    // {R[5:0], G[5:0], B[5:0]}
     input  wire        pixel_we,
+    input  wire        lock_enable,   // clk_sys domain: 1 = steer raster to GPU (off during fast-forward)
 
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
@@ -49,6 +60,17 @@ module video_adapter (
 
     localparam int unsigned FB_PIXELS = H_ACTIVE * V_ACTIVE;
 
+    // Phase lock target: raster reads line 0 LOCK_LINES lines after the GPU
+    // writes pixel 0, i.e. the raster is on line LOCK_LINE when the GPU frame
+    // starts. Deadband +/- 1 line, compared on v_count only (no dot counter,
+    // to keep the ALM cost minimal), so the lock settles
+    // 3..6 lines (~0.2..0.45 ms) behind the GPU, leaving the drawer slack.
+    localparam int unsigned LOCK_LINES    = 4;
+    localparam int unsigned LOCK_LINE     = V_TOTAL - LOCK_LINES;        // 224
+    // Error wrapped to (-V_TOTAL/2, V_TOTAL/2]: raster ahead by 2..114 lines
+    // means v_count in [LOCK_LINE + 2, V_TOTAL + 1] or [0, AHEAD_WRAP_MAX].
+    localparam int unsigned AHEAD_WRAP_MAX = LOCK_LINE + V_TOTAL / 2 - V_TOTAL;  // 110
+
     // === Framebuffer (dual-clock BRAM) ===
     // 38,400 x 18-bit ~ 86 KB ~ 30 M10K blocks
     // Port A (clk_sys): GPU writes at arbitrary addresses
@@ -61,6 +83,23 @@ module video_adapter (
             framebuffer[pixel_addr] <= pixel_data;
     end
 
+    // === GPU frame start marker (clk_sys -> clk_vid toggle CDC) ===
+    reg gpu_frame_toggle = 1'b0;
+    always @(posedge clk_sys) begin
+        if (pixel_we && pixel_addr == 16'd0)
+            gpu_frame_toggle <= ~gpu_frame_toggle;
+    end
+
+    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
+    reg [2:0] gpu_frame_sync = 3'b000;
+    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
+    reg [1:0] lock_en_sync   = 2'b00;
+    always @(posedge clk_vid) begin
+        gpu_frame_sync <= {gpu_frame_sync[1:0], gpu_frame_toggle};
+        lock_en_sync   <= {lock_en_sync[0], lock_enable};
+    end
+    wire gpu_frame_start = gpu_frame_sync[2] ^ gpu_frame_sync[1];
+
     // === Video Clock Enable (clk_vid / 2 = GBA dot clock) ===
     reg vid_ce;
     always @(posedge clk_vid) begin
@@ -71,22 +110,47 @@ module video_adapter (
     end
 
     // === Raster Scan Counters (clk_vid domain, advance on vid_ce) ===
-    reg [8:0] h_count;  // 0 to 307
-    reg [7:0] v_count;  // 0 to 227
+    reg [8:0]  h_count;  // 0 to 307
+    reg [7:0]  v_count;  // 0 to 226..228 (V_TOTAL - 1 +/- 1 while steering)
+
+    // Steering request for the current raster frame: 01 = add a line, 10 = drop a line
+    reg [1:0]  steer;
+    wire [7:0] v_last = steer[0] ? 8'(V_TOTAL) :
+                        steer[1] ? 8'(V_TOTAL - 2) : 8'(V_TOTAL - 1);
+
+    // Phase decision at GPU frame start
+    wire raster_ahead  = (v_count >= 8'(LOCK_LINE + 2)) || (v_count <= 8'(AHEAD_WRAP_MAX));
+    wire raster_behind = (v_count >  8'(AHEAD_WRAP_MAX)) && (v_count <= 8'(LOCK_LINE - 2));
 
     always @(posedge clk_vid) begin
         if (reset) begin
             h_count <= 0;
             v_count <= 0;
-        end else if (vid_ce) begin
-            if (h_count == H_TOTAL - 1) begin
-                h_count <= 0;
-                if (v_count == V_TOTAL - 1)
-                    v_count <= 0;
-                else
-                    v_count <= v_count + 1'b1;
-            end else begin
-                h_count <= h_count + 1'b1;
+            steer   <= 2'b00;
+        end else begin
+            if (vid_ce) begin
+                if (h_count == H_TOTAL - 1) begin
+                    h_count <= 0;
+                    if (v_count >= v_last) begin
+                        v_count <= 0;
+                        steer   <= 2'b00;  // one line per frame at most
+                    end else begin
+                        v_count <= v_count + 1'b1;
+                    end
+                end else begin
+                    h_count <= h_count + 1'b1;
+                end
+            end
+
+            // Measure once per GPU frame. The request only moves the frame end
+            // (v_last >= 226 lies in the back porch), so active area and sync
+            // pulse never change. A request that arrives after line 226 is
+            // simply absorbed by the >= compare and re-measured next frame.
+            if (gpu_frame_start && lock_en_sync[1] && steer == 2'b00) begin
+                if (raster_ahead)
+                    steer <= 2'b01;      // raster ahead -> lengthen this frame
+                else if (raster_behind)
+                    steer <= 2'b10;      // raster behind -> shorten this frame
             end
         end
     end
