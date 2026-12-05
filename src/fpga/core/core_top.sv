@@ -1683,6 +1683,7 @@ assign video_rgb_clock_90 = clk_vid_90;
 wire [15:0] pixel_out_addr;
 wire [17:0] pixel_out_data;
 wire        pixel_out_we;
+wire        video_lock_en;   // raster phase lock, off during fast-forward (assigned in Section 6)
 
 video_adapter video_out (
     .clk_sys    ( clk_sys ),
@@ -1692,6 +1693,7 @@ video_adapter video_out (
     .pixel_addr ( pixel_out_addr ),
     .pixel_data ( pixel_out_data ),
     .pixel_we   ( pixel_out_we ),
+    .lock_enable( video_lock_en ),
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),
@@ -1788,6 +1790,10 @@ end
 wire fast_forward = (ff_mode_s == 2'd2) ? 1'b0 :            // Disabled
                     (ff_mode_s == 2'd1) ? ff_toggle_state :  // Toggle
                     ff_button;                               // Hold (default)
+
+// Raster phase lock follows the GPU only at 1x; during fast-forward the GPU
+// frame rate differs from the output and steering would just chase it.
+assign video_lock_en = ~fast_forward;
 
 
 // ============================================================
