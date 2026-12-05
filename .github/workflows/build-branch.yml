@@ -33,6 +33,15 @@ jobs:
             raetro/quartus@sha256:817a783727492269d33aa98c903e8efc216e95d785ee76bfc8f426eddee98d0b \
             quartus_sh -t generate.tcl 2>&1 | tee build_output/quartus-build.log
 
+      - name: "TEMP diagnostics: worst timing paths"
+        if: always()
+        run: |
+          for r in ap_core.sta.paths_setup_current_0c.rpt ap_core.sta.paths_hold.rpt ap_core.sta.paths_setup.rpt; do
+            f=build_output/reports/$r
+            echo "===== $r ====="
+            [ -f "$f" ] && grep -E "Slack|From Node|To Node|Launch Clock|Latch Clock|Data Arrival|Data Required|^; Path" "$f" | head -120 || echo missing
+          done
+
       - name: Enforce resource budget
         run: |
           python3 scripts/check_quartus_resources.py \
