@@ -48,6 +48,8 @@ jobs:
         run: |
           echo "=== Worst hold paths ==="
           head -n 200 build_output/reports/ap_core.sta.paths_hold.rpt || true
+          echo "=== Worst setup paths ==="
+          head -n 60 build_output/reports/ap_core.sta.paths_setup.rpt || true
           echo "=== Fitter resource utilization by entity (depth <= 4) ==="
           awk '/; Fitter Resource Utilization by Entity/{f=1} f&&/^; Fitter Resource Usage Summary|^; Delay Chain/{f=0} f' \
             src/fpga/build/output_files/ap_core.fit.rpt \
