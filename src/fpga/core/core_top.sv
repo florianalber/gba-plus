@@ -1966,7 +1966,7 @@ gba_top #(
     .KeyR                ( key_r ),
     .KeyL                ( key_l ),
     // AnalogTiltX/Y and Rumble removed (solar/gyro/tilt/rumble stripped)
-    // Link cable pins; normal serial is stubbed, 2-player multi-player is supported
+    // Link cable pins; link logic removed, gba_serial keeps them idle (no cable)
     .serial_data_out     ( serial_data_out ),
     .serial_data_in      ( port_tran_si ),
     .serial_clk_out      ( serial_clk_out ),

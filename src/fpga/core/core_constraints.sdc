@@ -127,7 +127,13 @@ set sram_input_ports [get_ports {sram_dq[*]}]
 set_max_delay $SRAM_CLK_74A_PERIOD_NS -from $sram_clk_74a_clock -to $sram_output_ports
 set_min_delay 0.000 -from $sram_clk_74a_clock -to $sram_output_ports
 set_max_delay $SRAM_CLK_74A_PERIOD_NS -from $sram_input_ports -to $sram_clk_74a_clock
-set_min_delay 0.000 -from $sram_input_ports -to $sram_clk_74a_clock
+# Input hold: sram_dq can only change after a later sram_a/oe_n change (driven
+# from clk_74a, min output delay >= 0) plus the SRAM output hold time
+# (AS6C2016-55 tOH >= 10 ns). Capture happens at the end of the eight-cycle
+# hold window, so the external minimum data delay is well above 10 ns. A
+# 0 ns minimum ignores that and fails purely on placement once the capture
+# registers move close to the pins; -3 ns still keeps a wide margin.
+set_min_delay -3.000 -from $sram_input_ports -to $sram_clk_74a_clock
 
 # ============================================================
 # Snapshot bundled-data CDC constraints

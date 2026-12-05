@@ -43,10 +43,9 @@ the relevant engine-level differences.
 - Fast-forward on Y, with Fastest and Stable rendering modes
 - Button turbo on X
 - Display filters and high-quality audio
-- Partial two-player link-cable support
 
-Normal serial accessories, three/four-player link, GameCube link, wireless
-adapter, and Single-Pak download are not currently implemented.
+The link port is not implemented: the core always reports no cable attached
+(no link cable, GameCube link, wireless adapter or Single-Pak download).
 
 ## RTC and save compatibility
 
@@ -100,7 +99,7 @@ On macOS, merge folders manually because Finder may replace existing folders.
 - Fast-forward speed varies with each game's use of slower external memory.
 - Fastest rendering can tear because the core does not have a spare framebuffer.
 - 64 MiB GBA Video cartridges are not supported.
-- Link-cable support is limited to the implemented two-player multiplayer path.
+- Link cable is not supported; the link port always reads as disconnected.
 - Solar, gyro, tilt and cartridge-rumble peripherals are not currently implemented.
 
 ## Verification
