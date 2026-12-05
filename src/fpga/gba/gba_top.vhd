@@ -712,7 +712,7 @@ begin
       
       gb_bus               => gb_bus,
       
-      lockspeed            => GBA_lockspeed,
+      lockspeed            => pace_active,  -- sound follows the paced CPU, also in throttled fast-forward
       bus_cycles           => new_cycles,
       bus_cycles_valid     => new_cycles_valid,
       

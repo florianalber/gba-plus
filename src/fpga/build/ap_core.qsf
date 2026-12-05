@@ -841,6 +841,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/save_snapshot.sv
 # Phase 4: Video, Audio & Input
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/video_adapter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/audio_mixer.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/ff_audio_ola.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/sound_i2s.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/sync_fifo.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/filters/audio_filters.sv
