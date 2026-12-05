@@ -187,7 +187,7 @@ def run_reference_checks(project_root: Path) -> None:
     ).read_text(encoding="utf-8")
 
     data_document = json.loads(
-        (project_root / "pkg/Cores/K3V.GBA/data.json").read_text(encoding="utf-8")
+        (project_root / "pkg/Cores/florianalber.GBAPlus/data.json").read_text(encoding="utf-8")
     )
     slots = data_document["data"]["data_slots"]
     save_slot = next(slot for slot in slots if slot["id"] == 10)

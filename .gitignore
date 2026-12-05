@@ -28,7 +28,7 @@ __pycache__/
 
 # Build outputs
 bitstream.rbf_r
-pkg/Cores/K3V.GBA/bitstream.rbf_r
+pkg/Cores/florianalber.GBAPlus/bitstream.rbf_r
 build_output/
 dist/
 .toolchain/

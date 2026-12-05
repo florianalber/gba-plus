@@ -1,12 +1,14 @@
-K3V GBA
+GBA Plus
 
 Open-source Game Boy Advance FPGA core for Analogue Pocket.
+Fork of K3V GBA (https://github.com/K3v-68/k3v-gba) adding a throttled
+fast-forward speed setting (Unlimited, 1.5x, 2x, 3x).
 
 Features include RTC, save states, fast-forward, button turbo, display filters,
 rumble, and partial two-player link-cable support.
 
 Source and issue tracker:
-https://github.com/K3v-68/k3v-gba
+https://github.com/florianalber/k3v-gba
 
 Third-party components retain their original licenses and notices. See LICENSE
 and NOTICE in the source repository.

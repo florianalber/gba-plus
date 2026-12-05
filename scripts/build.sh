@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 RBF="$PROJECT_DIR/src/fpga/build/output_files/ap_core.rbf"
-RBF_R="$PROJECT_DIR/pkg/Cores/K3V.GBA/bitstream.rbf_r"
+RBF_R="$PROJECT_DIR/pkg/Cores/florianalber.GBAPlus/bitstream.rbf_r"
 BUILD_LOG="$PROJECT_DIR/build_output/quartus-build.log"
 RESOURCE_JSON="$PROJECT_DIR/build_output/resource-usage.json"
 RESOURCE_MARKDOWN="$PROJECT_DIR/build_output/resource-usage.md"

@@ -75,17 +75,17 @@ jobs:
             build_output/reports/ap_core.sta.snapshot_cdc_net_delay.rpt
 
       - name: Reverse bitstream
-        run: python3 scripts/reverse_bitstream.py src/fpga/build/output_files/ap_core.rbf pkg/Cores/K3V.GBA/bitstream.rbf_r
+        run: python3 scripts/reverse_bitstream.py src/fpga/build/output_files/ap_core.rbf pkg/Cores/florianalber.GBAPlus/bitstream.rbf_r
 
       - name: Package build zip
         run: |
-          VERSION=$(jq -r '.core.metadata.version' pkg/Cores/K3V.GBA/core.json)
+          VERSION=$(jq -r '.core.metadata.version' pkg/Cores/florianalber.GBAPlus/core.json)
           BRANCH_NAME="${GITHUB_REF_NAME:-${GITHUB_REF#refs/heads/}}"
           SAFE_BRANCH=$(printf '%s' "$BRANCH_NAME" | sed 's#[^A-Za-z0-9._-]#-#g')
           python3 scripts/package_release.py \
             --output-dir dist \
             --evidence build_output/quartus-build.log
-          PACKAGE_ZIP="dist/K3V.GBA_${VERSION}.zip"
+          PACKAGE_ZIP="dist/florianalber.GBAPlus_${VERSION}.zip"
           echo "PACKAGE_BRANCH=${SAFE_BRANCH}" >> "$GITHUB_ENV"
           echo "PACKAGE_ZIP=${PACKAGE_ZIP}" >> "$GITHUB_ENV"
 
@@ -98,7 +98,7 @@ jobs:
           path: |
             ${{ env.PACKAGE_ZIP }}
             ${{ env.PACKAGE_ZIP }}.sha256
-            dist/K3V.GBA_*.provenance.json
+            dist/florianalber.GBAPlus_*.provenance.json
 
       - name: Extract timing closure failures
         if: always()

@@ -14,8 +14,8 @@ import zipfile
 from pathlib import Path
 
 
-CORE_DIRECTORY = "K3V.GBA"
-CORE_URL = "https://github.com/K3v-68/k3v-gba"
+CORE_DIRECTORY = "florianalber.GBAPlus"
+CORE_URL = "https://github.com/florianalber/k3v-gba"
 SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 ICON_BYTES = 36 * 36 * 2
 PLATFORM_IMAGE_BYTES = 521 * 165 * 2
@@ -45,8 +45,8 @@ def validate_core(root: Path) -> None:
     core = document["core"]
     metadata = core["metadata"]
     expected = {
-        "author": "K3V",
-        "shortname": "GBA",
+        "author": "florianalber",
+        "shortname": "GBAPlus",
         "url": CORE_URL,
     }
     for key, value in expected.items():
@@ -211,8 +211,8 @@ def validate_public_identity(root: Path) -> None:
         for path in (
             root / "README.md",
             root / "AUDIT_REPORT.md",
-            root / "pkg/Cores/K3V.GBA/core.json",
-            root / "pkg/Cores/K3V.GBA/info.txt",
+            root / "pkg/Cores/florianalber.GBAPlus/core.json",
+            root / "pkg/Cores/florianalber.GBAPlus/info.txt",
         )
         if path.is_file()
     )

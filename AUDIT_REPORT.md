@@ -4,8 +4,8 @@
 
 - Imported Pocket-port snapshot: see `NOTICE`
 - Exact import commit: `b08568fa60ff6f5f918cca5763f5b1923ed2d3db`
-- Core directory/ID: `Cores/K3V.GBA`
-- Display name: `K3V GBA`
+- Core directory/ID: `Cores/florianalber.GBAPlus`
+- Display name: `GBA Plus` (fork of K3V GBA)
 - First K3V release: `0.1.0`
 
 ## RTC audit and fixes
@@ -117,7 +117,7 @@ Project-level validation additionally parses every shipped JSON document,
 regenerates and checks the 36x36 Pocket icon, verifies the shared platform-image
 dimensions, creates the package ZIP twice to prove byte-for-byte determinism,
 and rejects any archive entry below `Cores/` that is not below
-`Cores/K3V.GBA/`. This prevents unrelated local core directories from leaking
+`Cores/florianalber.GBAPlus/`. This prevents unrelated local core directories from leaking
 into a K3V release.
 
 The Pocket core icon is original K3V artwork generated for this project. The
