@@ -6,7 +6,8 @@
 // the material in between:
 //
 //   - The input is sampled at speed x 48 kHz into a 1024-entry stereo ring
-//     (12 bits per channel: the GBA mixer output has its low 4 bits zero).
+//     (10 bits per channel: bits [15:6] of the mixer output, whose low 4
+//     bits are zero anyway; FF audio is a preview, 10 bits is plenty).
 //   - The output is read at 48 kHz. Each grain starts DELAY samples behind
 //     the write pointer (the newest audio) and plays GRAIN samples.
 //   - At every grain boundary the old grain keeps playing for XFADE samples
@@ -14,8 +15,8 @@
 //
 // Grain lengths: 1.5x 32 ms, 2x 16 ms, 3x 8.7 ms; crossfade 2.7 ms (3x: 1.3 ms).
 // Worst-case reader lag (3x) is DELAY + 2*GRAIN + 2*XFADE = 992 < 1024, so
-// the fading grain is never overwritten. The ring fits in 3 M10K blocks; the
-// MiSTer turbosound FIFO it replaces used 2.
+// the fading grain is never overwritten. The ring fits in 2 M10K blocks
+// (1024 x 20), the same as the MiSTer turbosound FIFO it replaces.
 //
 // Outside fast-forward (enable = 0) the input passes straight through. The
 // ring is written all the time so a grain is available as soon as
@@ -53,16 +54,16 @@ module ff_audio_ola (
     end
 
     // ---- Ring buffer (simple dual-port M10K) ----
-    reg [23:0] ring [0:(1 << AW) - 1];
+    reg [19:0] ring [0:(1 << AW) - 1];
     reg [AW-1:0] wr_ptr = '0;
     reg [AW-1:0] rd_addr;
-    reg [23:0]   rd_q;
+    reg [19:0]   rd_q;
 
     reg [11:0] in_cnt = '0;
     always @(posedge clk) begin
         if (in_cnt >= in_div - 12'd1) begin
             in_cnt          <= '0;
-            ring[wr_ptr]    <= {in_l[15:4], in_r[15:4]};
+            ring[wr_ptr]    <= {in_l[15:6], in_r[15:6]};
             wr_ptr          <= wr_ptr + 1'b1;
         end else begin
             in_cnt <= in_cnt + 1'b1;
@@ -126,15 +127,15 @@ module ff_audio_ola (
                 S_RD_NEW:   begin rd_addr <= rd_new; state <= S_WAIT_NEW; end
                 S_WAIT_NEW: state <= S_RD_OLD;          // ring output registered
                 S_RD_OLD:   begin
-                    new_l <= {rd_q[23:12], 4'd0};
-                    new_r <= {rd_q[11:0],  4'd0};
+                    new_l <= {rd_q[19:10], 6'd0};
+                    new_r <= {rd_q[9:0],   6'd0};
                     rd_addr <= rd_old;
                     state   <= S_WAIT_OLD;
                 end
                 S_WAIT_OLD: state <= S_LOAD_OLD;
                 S_LOAD_OLD: begin
-                    old_l <= {rd_q[23:12], 4'd0};
-                    old_r <= {rd_q[11:0],  4'd0};
+                    old_l <= {rd_q[19:10], 6'd0};
+                    old_r <= {rd_q[9:0],   6'd0};
                     state <= S_DIFF;
                 end
                 S_DIFF: begin

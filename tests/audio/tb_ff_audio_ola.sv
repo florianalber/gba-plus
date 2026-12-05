@@ -51,7 +51,8 @@ module tb_ff_audio_ola;
           last_x = acc;
           crossings = crossings + 1;
         end
-        if (out_l + out_r > 1 || out_l + out_r < -1) errors = errors + 1;
+        // L = -R up to the 10-bit ring quantisation (two 10-bit steps)
+        if (out_l + out_r > 128 || out_l + out_r < -128) errors = errors + 1;
         win_max = ((out_l < 0 ? -out_l : out_l) > win_max) ? (out_l < 0 ? -out_l : out_l) : win_max;
         win_n = win_n + 1;
         if (win_n == 110) begin   // one 440 Hz period
