@@ -110,7 +110,7 @@ module tb_rewind;
     reg         core_sleep = 0;      // stub of sleep_savestate
 
     rewind_ctrl #(
-        .SLOT_COUNT(6'd4), .CAPTURE_BITS(14), .STEP_BITS(13), .SHOW_BITS(10)
+        .SLOT_COUNT(6'd4), .CAPTURE_BITS(19), .STEP_BITS(20), .SHOW_BITS(20)
     ) dut (
         .clk(clk), .reset(reset), .enable(enable), .button(button),
         .ctrl_idle(1'b1), .core_paused(1'b0),
@@ -368,7 +368,7 @@ module tb_rewind;
         while (loads < want) @(posedge clk);
         if (last_loaded_gen != CAPTURES - want) fail("oldest rewind step is not the oldest capture");
         // keep holding: nothing older is left, no further load may happen
-        repeat (40000) @(posedge clk);
+        repeat (1200000) @(posedge clk);
         if (loads != want) fail("rewind stepped past the oldest snapshot");
         if (!rw_pause) fail("core not held while the button is down");
         button <= 0;

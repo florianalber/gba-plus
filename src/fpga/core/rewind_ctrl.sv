@@ -22,7 +22,7 @@
 //
 // Rewinding loads the slots newest to oldest through the normal
 // gba_savestates load path, one step every 2**STEP_BITS clocks. After each
-// load the core runs for 2**SHOW_BITS clocks so the picture is redrawn, then
+// load the core runs until 2**SHOW_BITS clocks after the request so the picture is redrawn, then
 // it is held until the next step or until the button is released.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -32,8 +32,8 @@ module rewind_ctrl #(
     parameter [6:0] SLOT_BASE_HI  = 7'h42,   // first slot at DWORD 0x840000 (slot = 0x20000 DWORDs)
     parameter [5:0] SLOT_COUNT    = 6'd62,   // 0x840000..0xFFFFFF
     parameter int   CAPTURE_BITS  = 25,      // capture every 3 * 2**CAPTURE_BITS clocks (1.000 s)
-    parameter int   STEP_BITS     = 25,      // one rewind step every 2**STEP_BITS clocks (0.33 s)
-    parameter int   SHOW_BITS     = 22       // core runs 2**SHOW_BITS clocks after a load (~2.5 frames)
+    parameter int   STEP_BITS     = 25,      // one rewind step every 2**STEP_BITS clocks (0.33 s), at most CAPTURE_BITS + 1
+    parameter int   SHOW_BITS     = 23       // core is released until 2**SHOW_BITS clocks after the load request (83 ms)
 ) (
     input  wire        clk,
     input  wire        reset,        // core reset: drop all snapshots
@@ -94,20 +94,28 @@ module rewind_ctrl #(
     // ---------------------------------------------------------------
     // Copy-on-write page map: 1 = page already copied for this snapshot
     // ---------------------------------------------------------------
-    (* ramstyle = "MLAB, no_rw_check" *) reg page_done [0:511];
+    // 512 bits as 16 words of 32: two MLABs per read port. (One bit per
+    // address costs a whole MLAB per 32 bits and came to 340 ALMs.)
+    // A page is marked by writing back its word, held in cword since the page
+    // was picked, with the page's bit set.
+    (* ramstyle = "MLAB, no_rw_check" *) reg [31:0] page_done [0:15];
+    wire        page_copied;      // last block of cpage has just been written
+    reg  [31:0] cword = 0;        // map word of cpage, read when the page was picked
+    wire        map_we = clearing | page_copied;
+    wire  [3:0] map_wa = clearing ? clr_cnt[3:0] : cpage[8:5];
+    wire [31:0] map_wd = clearing ? 32'd0 : (cword | (32'd1 << cpage[4:0]));
     // Written in the same clock as the event, so the next clock already sees
     // it: a page must read "done" before the copy FSM picks its next page.
-    wire       page_copied;      // last block of cpage has just been written
-    wire       map_we = clearing | page_copied;
-    wire [8:0] map_wa = clearing ? clr_cnt[8:0] : cpage;
     always @(posedge clk) begin
-        if (map_we) page_done[map_wa] <= ~clearing;
+        if (map_we) page_done[map_wa] <= map_wd;
     end
 
     reg        cow_active = 0;   // a snapshot's EWRAM copy is not finished
     reg  [9:0] seq_page   = 0;   // next page of the background sweep
-    wire       seq_done_q = page_done[seq_page[8:0]];
-    wire       wr_done_q  = page_done[ew_wr_page];
+    wire [31:0] seq_word  = page_done[seq_page[8:5]];
+    wire [31:0] wr_word   = page_done[ew_wr_page[8:5]];
+    wire       seq_done_q = seq_word[seq_page[4:0]];
+    wire       wr_done_q  = wr_word[ew_wr_page[4:0]];
 
     assign ew_wr_ok = ~cow_active | wr_done_q;
 
@@ -142,11 +150,12 @@ module rewind_ctrl #(
     reg        pend      = 0;     // save state bus request waiting for channel 3
     reg        ch3_busy  = 0;
     reg        cleared   = 0;     // page map was cleared for the running save
-    reg  [9:0] clr_cnt   = 0;
+    reg  [3:0] clr_cnt   = 0;
     reg        prev_busy = 0;
 
+    // One timer: time since the last capture while playing, time since the
+    // load request while rewinding.
     reg [CAPTURE_BITS+1:0] cap_cnt  = 0;
-    reg [STEP_BITS:0]      step_cnt = 0;
 
     wire cap_due = &cap_cnt[CAPTURE_BITS+1:CAPTURE_BITS];
 
@@ -163,8 +172,6 @@ module rewind_ctrl #(
         prev_busy <= ss_busy;
 
         if (ch3_ready) ch3_busy <= 0;
-
-        if (!step_cnt[STEP_BITS]) step_cnt <= step_cnt + 1'd1;
 
         // -----------------------------------------------------------
         // Save state bus service (only while this module owns the bus)
@@ -192,7 +199,7 @@ module rewind_ctrl #(
         // -----------------------------------------------------------
         if (clearing) begin
             clr_cnt <= clr_cnt + 1'd1;
-            if (clr_cnt == 10'd511) begin
+            if (clr_cnt == 4'd15) begin
                 clearing   <= 0;
                 cow_active <= 1;   // from here on EWRAM writes wait for their page
             end
@@ -205,6 +212,7 @@ module rewind_ctrl #(
             K_PICK: begin
                 if (ew_wr_req && !wr_done_q) begin
                     cpage   <= ew_wr_page;       // a game write waits for this page
+                    cword   <= wr_word;
                     cblk    <= 0;
                     k_issue <= 1;
                     k       <= K_READ;
@@ -220,6 +228,7 @@ module rewind_ctrl #(
                     seq_page <= seq_page + 1'd1;
                 end else begin
                     cpage   <= seq_page[8:0];
+                    cword   <= seq_word;
                     cblk    <= 0;
                     k_issue <= 1;
                     k       <= K_READ;
@@ -269,7 +278,7 @@ module rewind_ctrl #(
                     slot       <= head_prev;
                     owner      <= 1;
                     rw_load    <= 1;
-                    step_cnt   <= 0;
+                    cap_cnt    <= 0;
                     m          <= M_LOAD_REQ;
                 end else if (can_start && !button && cap_due && !core_paused) begin
                     slot    <= head;
@@ -324,32 +333,34 @@ module rewind_ctrl #(
             end
 
             M_LOAD_RUN: begin
+                cap_cnt <= cap_cnt + 1'd1;
                 if (prev_busy && !ss_busy && !ch3_busy) begin
                     owner    <= 0;
-                    cap_cnt  <= 0;
                     m        <= M_SHOW;
                 end
             end
 
             M_SHOW: begin
-                // let the core redraw the picture
+                // let the core redraw the picture: the load takes up to ~20 ms,
+                // the rest of the 2**SHOW_BITS clocks since the request it runs
                 cap_cnt <= cap_cnt + 1'd1;
                 if (cap_cnt[SHOW_BITS])
                     m <= M_HOLD;
             end
 
             M_HOLD: begin
-                cap_cnt <= 0;
+                if (!cap_cnt[STEP_BITS]) cap_cnt <= cap_cnt + 1'd1;
                 if (!button || !enable) begin
-                    m <= M_IDLE;
-                end else if (step_cnt[STEP_BITS] && count > 6'd1 && ctrl_idle && !ss_busy) begin
+                    cap_cnt <= 0;
+                    m       <= M_IDLE;
+                end else if (cap_cnt[STEP_BITS] && count > 6'd1 && ctrl_idle && !ss_busy) begin
                     // one snapshot further back; the one just shown is dropped
                     head     <= head_prev;
                     count    <= count - 1'd1;
                     slot     <= (head_prev == 6'd0) ? SLOT_COUNT - 6'd1 : head_prev - 6'd1;
                     owner    <= 1;
                     rw_load  <= 1;
-                    step_cnt <= 0;
+                    cap_cnt  <= 0;
                     m        <= M_LOAD_REQ;
                 end
             end
