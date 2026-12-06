@@ -332,7 +332,7 @@ architecture arch of gba_top is
    -- its frame schedule before the next visible line (the stop is placed at
    -- the start of vblank) and the video raster lock is not disturbed.
    signal rewind_debt     : unsigned(18 downto 0) := (others => '0');
-   signal rewind_catchup  : std_logic;
+   signal rewind_catchup  : std_logic := '0';
    signal new_missing     : std_logic := '0';
    signal new_exact_cycle : std_logic := '0';
    signal CyclesVsync     : unsigned(31 downto 0) := (others => '0');
@@ -961,7 +961,6 @@ begin
    
    ------------- cycling
    pace_active    <= '1' when (GBA_lockspeed = '1' or GBA_ff_speed /= "00") else '0';
-   rewind_catchup <= '1' when (rewind_debt /= 0 and sleep_savestate = '0') else '0';
    pace_div_limit <= 2            when (GBA_lockspeed = '1' and rewind_catchup = '1') else
                      SPEEDDIV - 1 when GBA_lockspeed = '1'  else
                      3            when GBA_ff_speed = "01" else
@@ -981,6 +980,14 @@ begin
             new_cycles_ahead := new_cycles_ahead + to_integer(new_cycles);
          end if;
          
+         -- registered: one clock late does not matter and keeps the debt
+         -- compare out of the pacer divider path
+         if (rewind_debt /= 0 and sleep_savestate = '0') then
+            rewind_catchup <= '1';
+         else
+            rewind_catchup <= '0';
+         end if;
+
          -- one clock of debt per clock stopped, three clocks back per
          -- double-speed cycle (3 clocks long instead of 6)
          if (GBA_lockspeed = '0') then
