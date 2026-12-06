@@ -33,6 +33,14 @@ jobs:
             raetro/quartus@sha256:817a783727492269d33aa98c903e8efc216e95d785ee76bfc8f426eddee98d0b \
             quartus_sh -t generate.tcl 2>&1 | tee build_output/quartus-build.log
 
+      - name: Report ALMs by entity
+        if: always()
+        run: |
+          rpt=src/fpga/build/output_files/ap_core.fit.rpt
+          test -s "$rpt" || exit 0
+          grep -E "ALMs needed|ALMs used in final placement|recoverable by dense packing|unavailable ALMs|Difficulty packing|Combinational ALUT usage|Dedicated logic registers|MLAB" "$rpt" | head -20 || true
+          grep -E "^; +\|[A-Za-z_0-9:\\ ]+\|" "$rpt" | grep -E "rewind|sdram_pocket|gba_top:gba +;|\|core_top:ic +;|save_state_controller|gba_savestates|gba_memorymux|gba_cpu|gba_gpu:|gba_dma:|gba_sound:|video_adapter|ff_audio|audio_mixer" | cut -c1-140 || true
+
       - name: Enforce resource budget
         run: |
           python3 scripts/check_quartus_resources.py \
