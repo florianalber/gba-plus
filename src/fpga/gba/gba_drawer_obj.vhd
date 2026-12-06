@@ -371,7 +371,6 @@ begin
       variable aff_x_tile     : unsigned(2 downto 0);
       variable aff_y_tile     : unsigned(2 downto 0);
       variable pixeladdr_calc : integer;
-      variable x_sub          : integer range 0 to 7;
    begin
       if rising_edge(clk100) then
 
@@ -655,25 +654,16 @@ begin
                
                   if (x mod 2 = 1) then second_pix <= '1'; else second_pix <= '0'; end if;
                   
-                  -- x_div is 1 (8bpp) or 2 (4bpp). Select the shifted value
-                  -- directly: "/ x_div" infers a real divider that sits in
-                  -- front of the address adders on the critical path.
-                  if (x_div = 2) then
-                     x_sub := (x mod 8) / 2;
-                  else
-                     x_sub := x mod 8;
-                  end if;
-
                   pixeladdr_calc := pixeladdr;
                   if (Pixel_data1(OAM_HFLIP) = '1') then
-                     pixeladdr_calc := pixeladdr_calc + (x_flip_offset - x_sub);
+                     pixeladdr_calc := pixeladdr_calc + (x_flip_offset - ((x mod 8) / x_div));
                      if (Pixel_data0(OAM_HICOLOR) = '0') then
                         pixeladdr_calc := pixeladdr_calc - (((x / 8) - ((sizeX / 8) - 1)) * 32);
                      else
                         pixeladdr_calc := pixeladdr_calc - (((x / 8) - ((sizeX / 8) - 1)) * 64);
                      end if;
                   else
-                     pixeladdr_calc := pixeladdr_calc + x_sub;
+                     pixeladdr_calc := pixeladdr_calc + ((x mod 8) / x_div);
                      if (Pixel_data0(OAM_HICOLOR) = '0') then
                         pixeladdr_calc := pixeladdr_calc + ((x / 8) * 32);
                      else

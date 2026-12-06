@@ -15,8 +15,6 @@ on:
         description: 'JSON list of {"name":..., "overrides":"NAME=VALUE;..."}'
         required: true
         default: '[{"name":"base","overrides":""}]'
-  push:
-    branches: ['claude/project-thread-ks7ock']
 
 jobs:
   fit:
@@ -24,8 +22,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: ${{ fromJSON(github.event.inputs.seeds || '[3,4,7]') }}
-        config: ${{ fromJSON(github.event.inputs.configs || '[{"name":"base","overrides":""},{"name":"retime-off","overrides":"PHYSICAL_SYNTHESIS_REGISTER_RETIMING=OFF"}]') }}
+        seed: ${{ fromJSON(github.event.inputs.seeds) }}
+        config: ${{ fromJSON(github.event.inputs.configs) }}
     name: ${{ matrix.config.name }} / seed ${{ matrix.seed }}
     steps:
       - name: Checkout
@@ -63,7 +61,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Entity utilisation
-        if: always() && matrix.seed == 3
+        if: always()
         run: |
           awk '/; Fitter Resource Utilization by Entity/{p=1} p&&/^\+-/{n++} p{print} n>=4{exit}' \
             src/fpga/build/output_files/ap_core.fit.rpt | cut -c1-140 | awk 'length($0)>0' | \
