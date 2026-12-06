@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         seed: ${{ fromJSON(github.event.inputs.seeds || '[3,4,7]') }}
-        config: ${{ fromJSON(github.event.inputs.configs || '[{"name":"area","overrides":"OPTIMIZATION_TECHNIQUE=AREA"},{"name":"noresyn","overrides":"PRE_MAPPING_RESYNTHESIS=OFF"},{"name":"area-noresyn","overrides":"OPTIMIZATION_TECHNIQUE=AREA;PRE_MAPPING_RESYNTHESIS=OFF"},{"name":"physsyn-off","overrides":"PHYSICAL_SYNTHESIS_COMBO_LOGIC=OFF;PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION=OFF;PHYSICAL_SYNTHESIS_REGISTER_RETIMING=OFF;PHYSICAL_SYNTHESIS_ASYNCHRONOUS_SIGNAL_PIPELINING=OFF"},{"name":"area-noresyn-physoff","overrides":"OPTIMIZATION_TECHNIQUE=AREA;PRE_MAPPING_RESYNTHESIS=OFF;PHYSICAL_SYNTHESIS_COMBO_LOGIC=OFF;PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION=OFF;PHYSICAL_SYNTHESIS_REGISTER_RETIMING=OFF;PHYSICAL_SYNTHESIS_ASYNCHRONOUS_SIGNAL_PIPELINING=OFF"},{"name":"autofit","overrides":"FITTER_EFFORT=AUTO FIT"}]') }}
+        config: ${{ fromJSON(github.event.inputs.configs || '[{"name":"retime-off","overrides":"PHYSICAL_SYNTHESIS_REGISTER_RETIMING=OFF"},{"name":"combo-off","overrides":"PHYSICAL_SYNTHESIS_COMBO_LOGIC=OFF"},{"name":"asyncpipe-off","overrides":"PHYSICAL_SYNTHESIS_ASYNCHRONOUS_SIGNAL_PIPELINING=OFF"}]') }}
     name: ${{ matrix.config.name }} / seed ${{ matrix.seed }}
     steps:
       - name: Checkout
@@ -57,6 +57,8 @@ jobs:
               src/fpga/build/output_files/ap_core.sta.summary \
               build_output/reports/ap_core.sta.clock_summary.rpt || true
             grep -E 'Experiment:|elapsed time is|Elapsed time:|Critical Warning' build_output/quartus-build.log || true
+            echo "--- worst setup paths ---"
+            grep -m12 -E '^; +-?[0-9]+\.[0-9]+ +;' build_output/reports/ap_core.sta.paths_setup.rpt | cut -c1-260 || true
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
