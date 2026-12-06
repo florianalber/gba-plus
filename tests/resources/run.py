@@ -200,7 +200,7 @@ def main() -> int:
         )
 
         alm_regression = copy.deepcopy(build)
-        alm_regression["usage"]["alms"]["used"] = 17_901
+        alm_regression["usage"]["alms"]["used"] = 17_656
         alm_result = checker.build_result(alm_regression, qsf_data, budget)
         assert not alm_result["passed"]
         assert any(
