@@ -152,6 +152,17 @@ def main() -> int:
             vvp,
         ],
     )
+    rewind_command = [
+        python,
+        "tests/rewind/run.py",
+        "--iverilog",
+        iverilog,
+        "--vvp",
+        vvp,
+    ]
+    if args.quick:
+        rewind_command.append("--quick")
+    run(root, rewind_command)
     run(
         root,
         [

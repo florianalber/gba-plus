@@ -41,6 +41,7 @@ the relevant engine-level differences.
 - RTC with powered-off catch-up and separate per-game `.rtc` state
 - Save states and sleep
 - Fast-forward on Y, with Fastest and Stable rendering modes
+- Rewind on X (hold): one snapshot per second, about a minute back; off while Button Turbo uses X
 - Button turbo on X
 - Display filters and high-quality audio
 
@@ -109,8 +110,9 @@ loading/unloading across asynchronous clock domains, PSRAM handshakes, invalid
 save rejection, and stalled memory responses. Release builds additionally
 require a clean Quartus compile,
 fresh output files, complete custom TimeQuest reports, no critical warnings, and
-non-negative timing slack. Every compile is measured against the fixed v0.1.4
-release baseline of 17,655 ALMs and 278 M10K RAM blocks. The v0.2.0 gate rejects
+non-negative timing slack. Every compile is measured against a budget of
+17,900 ALMs and 278 M10K RAM blocks (the v0.1.4 release build used 17,655 ALMs;
+the budget was raised by 245 for rewind). The v0.2.0 gate rejects
 builds above 16,780 ALMs or 281 M10Ks (+3 versus that baseline), and the next
 stretch target is at most 16,500 ALMs (89.29% of the device). CI publishes a
 machine-readable JSON result and a Markdown summary for every build. See

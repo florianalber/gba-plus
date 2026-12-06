@@ -901,6 +901,7 @@ reg         bus_out_done;
 // Arbitration state machine
 localparam BUS_IDLE       = 3'd0;
 localparam BUS_EWRAM_WAIT = 3'd1;  // Wait for SDRAM ch2 to complete EWRAM access
+localparam BUS_EWRAM_COW  = 3'd2;  // EWRAM write waits until rewind has copied its page
 localparam BUS_DONE       = 3'd5;
 localparam BUS_SAVE_REQ   = 3'd6;  // Issue single-byte PSRAM access (saves, packed)
 localparam BUS_SAVE_WAIT  = 3'd7;  // Wait for PSRAM to complete (saves, packed)
@@ -925,6 +926,12 @@ wire        sdram_ch2_ready;
 reg  [31:0] bus_out_rdata;
 assign bus_out_Dout = bus_out_rdata;
 
+// Rewind copy-on-write gate (rewind_ctrl, Section 7): an EWRAM write may only
+// go out once the page it hits has been copied into the running snapshot.
+wire        rw_ew_wr_ok;
+wire        rw_ew_wr_req  = (bus_state == BUS_EWRAM_COW);
+wire  [8:0] rw_ew_wr_page = sdram_ch2_addr[15:7];
+
 always @(posedge clk_sys) begin
     busfsm_psram_write_en  <= 0;
     busfsm_psram_read_en   <= 0;
@@ -943,13 +950,13 @@ always @(posedge clk_sys) begin
                     // EWRAM -> SDRAM ch2 (was PSRAM die 0, now ~3x faster)
                     // SDRAM DWORD address: 0x800000 + EWRAM offset
                     sdram_ch2_addr <= {1'b0, 1'b1, 7'b0, bus_out_Adr[15:0]};
+                    sdram_ch2_din  <= bus_out_Din;
                     if (bus_out_rnw) begin
                         sdram_ch2_rd <= 1;
+                        bus_state    <= BUS_EWRAM_WAIT;
                     end else begin
-                        sdram_ch2_wr  <= 1;
-                        sdram_ch2_din <= bus_out_Din;
+                        bus_state    <= BUS_EWRAM_COW;
                     end
-                    bus_state <= BUS_EWRAM_WAIT;
                 end else begin
                     // Save -> die 1: packed byte access via PSRAM
                     // GBA core uses byte addr as DWORD addr (1 byte per DWORD).
@@ -959,6 +966,15 @@ always @(posedge clk_sys) begin
                     bus_byte_sel  <= bus_out_Adr[0];
                     bus_state <= BUS_SAVE_REQ;
                 end
+            end
+        end
+
+        // ---- EWRAM write: released by the rewind copy-on-write gate ----
+        // (one clock when no snapshot copy is running)
+        BUS_EWRAM_COW: begin
+            if (rw_ew_wr_ok) begin
+                sdram_ch2_wr <= 1;
+                bus_state    <= BUS_EWRAM_WAIT;
             end
         end
 
@@ -1075,6 +1091,14 @@ wire [24:0] sdram_rd_addr_mux = ss_serving_active ? ss_sdram_rd_addr    : sdram_
 wire sdram_ready;
 wire sdram_wr_pending;
 
+// Ch3: rewind snapshot store (rewind_ctrl, Section 7)
+wire        sdram_ch3_rd;
+wire        sdram_ch3_wr;
+wire [24:0] sdram_ch3_addr;
+wire [63:0] sdram_ch3_din;
+wire [63:0] sdram_ch3_dout;
+wire        sdram_ch3_ready;
+
 sdram_pocket sdram (
     .clk            ( clk_sys ),
     .clk_sdram      ( clk_sys_90 ),
@@ -1099,6 +1123,14 @@ sdram_pocket sdram (
     .ch2_din        ( sdram_ch2_din ),
     .ch2_dout       ( sdram_ch2_dout ),
     .ch2_ready      ( sdram_ch2_ready ),
+
+    // Ch3: rewind snapshots
+    .ch3_rd         ( sdram_ch3_rd ),
+    .ch3_wr         ( sdram_ch3_wr ),
+    .ch3_addr       ( sdram_ch3_addr ),
+    .ch3_din        ( sdram_ch3_din ),
+    .ch3_dout       ( sdram_ch3_dout ),
+    .ch3_ready      ( sdram_ch3_ready ),
 
     // Ready signal — high when SDRAM init complete
     .sdram_ready    ( sdram_ready ),
@@ -1636,6 +1668,7 @@ reg force_rtc = 0;        // 0 = Off, 1 = Force enable RTC/GPIO
 reg [1:0] turbo_mode = 0; // 0 = Disabled, 1 = Turbo A, 2 = Turbo B
 reg ff_video_stable = 1'b1; // 0 = Classic FF, 1 = wait for complete rendered lines
 reg [1:0] ff_speed = 2'd2;  // 0 = Unlimited, 1 = 1.5x, 2 = 2x, 3 = 3x
+reg rewind_on = 1'b1;       // 0 = Off, 1 = On (X button, only while Button Turbo is Disabled)
 
 reg [13:0] reset_counter = 0;
 wire       core_reset = (reset_counter != 0);
@@ -1652,6 +1685,7 @@ always @(posedge clk_74a) begin
         32'h88: turbo_mode     <= bridge_wr_data[1:0];
         32'h8C: ff_video_stable <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
+        32'h94: rewind_on      <= bridge_wr_data[0];
         endcase
     end
 end
@@ -1670,6 +1704,9 @@ synch_3 ff_video_stable_sync(ff_video_stable, ff_video_stable_s, clk_sys);
 
 wire [1:0] ff_speed_s;
 synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
+
+wire rewind_on_s;
+synch_3 rewind_on_sync(rewind_on, rewind_on_s, clk_sys);
 
 // ============================================================
 // Section 4: Video Output — framebuffer + raster scan
@@ -1762,16 +1799,23 @@ wire turbo_pulse = turbo_counter[20];
 wire turbo_a = (turbo_mode_s == 2'd1) && x_button && turbo_pulse;
 wire turbo_b = (turbo_mode_s == 2'd2) && x_button && turbo_pulse;
 
-wire key_a      = cont1_key_s[4] | turbo_a;
-wire key_b      = cont1_key_s[5] | turbo_b;
-wire key_select = cont1_key_s[14];
-wire key_start  = cont1_key_s[15];
-wire key_up     = cont1_key_s[0];
-wire key_down   = cont1_key_s[1];
-wire key_left   = cont1_key_s[2];
-wire key_right  = cont1_key_s[3];
-wire key_r      = cont1_key_s[9];
-wire key_l      = cont1_key_s[8];
+// Rewind shares the X button with Button Turbo. Turbo keeps the button when
+// it is enabled; rewind (capture included) is then off.
+wire rewind_enable = rewind_on_s && (turbo_mode_s == 2'd0);
+wire rewind_button = x_button;
+wire rewind_active;          // stepping back: pad ignored, audio muted
+wire pad_on = ~rewind_active;
+
+wire key_a      = (cont1_key_s[4] | turbo_a) & pad_on;
+wire key_b      = (cont1_key_s[5] | turbo_b) & pad_on;
+wire key_select = cont1_key_s[14] & pad_on;
+wire key_start  = cont1_key_s[15] & pad_on;
+wire key_up     = cont1_key_s[0] & pad_on;
+wire key_down   = cont1_key_s[1] & pad_on;
+wire key_left   = cont1_key_s[2] & pad_on;
+wire key_right  = cont1_key_s[3] & pad_on;
+wire key_r      = cont1_key_s[9] & pad_on;
+wire key_l      = cont1_key_s[8] & pad_on;
 
 // Y button (bit 7) — Fast Forward, not a GBA button
 // Hold mode: active while button pressed
@@ -1813,8 +1857,8 @@ ff_audio_ola ff_audio (
     .out_r  ( ff_ola_r )
 );
 
-assign ff_audio_l = (fast_forward && !ff_audio_enable) ? 16'h0 : ff_ola_l;
-assign ff_audio_r = (fast_forward && !ff_audio_enable) ? 16'h0 : ff_ola_r;
+assign ff_audio_l = ((fast_forward && !ff_audio_enable) || rewind_active) ? 16'h0 : ff_ola_l;
+assign ff_audio_r = ((fast_forward && !ff_audio_enable) || rewind_active) ? 16'h0 : ff_ola_r;
 
 
 // ============================================================
@@ -1832,8 +1876,71 @@ wire        ss_rnw;          // SAVE_out_rnw
 wire        ss_req;          // SAVE_out_ena
 wire  [7:0] ss_be;           // SAVE_out_be
 wire        ss_ack;          // SAVE_out_done
-wire        ss_save;         // save_state trigger to gba_top
-wire        ss_load;         // load_state trigger to gba_top
+wire        ss_save;         // save_state trigger from the APF controller (pulse)
+wire        ss_load;         // load_state trigger from the APF controller (pulse)
+wire [63:0] ss_dout_ctrl;
+wire        ss_ack_ctrl;
+wire        ss_ctrl_idle;
+
+// ---- Rewind (rewind_ctrl) shares gba_savestates with the APF controller ----
+wire        rw_save, rw_load, rw_mode, rw_owner, rw_ack, rw_pause;
+wire [63:0] rw_dout;
+
+// APF triggers are single-clock pulses. Keep them until gba_savestates has
+// really taken them: it ignores a trigger in a clock with an IO register
+// write, and it may be busy with a rewind snapshot.
+reg         apf_save_pend = 0;
+reg         apf_load_pend = 0;
+wire        gba_save = rw_save | (apf_save_pend & ~rw_owner);
+wire        gba_load = rw_load | (apf_load_pend & ~rw_owner);
+always @(posedge clk_sys) begin
+    if (ss_save) apf_save_pend <= 1;
+    else if (ss_busy && !rw_owner) apf_save_pend <= 0;
+    if (ss_load) apf_load_pend <= 1;
+    else if (ss_busy && !rw_owner) apf_load_pend <= 0;
+    if (reset_gba) begin
+        apf_save_pend <= 0;
+        apf_load_pend <= 0;
+    end
+end
+
+assign ss_dout = rw_owner ? rw_dout : ss_dout_ctrl;
+assign ss_ack  = rw_ack | ss_ack_ctrl;
+
+rewind_ctrl rewind (
+    .clk         ( clk_sys ),
+    .reset       ( reset_gba ),
+    .enable      ( rewind_enable ),
+    .button      ( rewind_button ),
+    .ctrl_idle   ( ss_ctrl_idle & ~apf_save_pend & ~apf_load_pend ),
+    .core_paused ( ss_loading | save_unload_pause | reset_gba ),
+
+    .rw_save     ( rw_save ),
+    .rw_load     ( rw_load ),
+    .rewind_mode ( rw_mode ),
+    .owner       ( rw_owner ),
+    .ss_busy     ( ss_busy ),
+    .ss_req      ( ss_req ),
+    .ss_rnw      ( ss_rnw ),
+    .ss_addr     ( ss_addr ),
+    .ss_din      ( ss_din ),
+    .ss_ack      ( rw_ack ),
+    .ss_dout     ( rw_dout ),
+
+    .ch3_rd      ( sdram_ch3_rd ),
+    .ch3_wr      ( sdram_ch3_wr ),
+    .ch3_addr    ( sdram_ch3_addr ),
+    .ch3_din     ( sdram_ch3_din ),
+    .ch3_dout    ( sdram_ch3_dout ),
+    .ch3_ready   ( sdram_ch3_ready ),
+
+    .ew_wr_page  ( rw_ew_wr_page ),
+    .ew_wr_req   ( rw_ew_wr_req ),
+    .ew_wr_ok    ( rw_ew_wr_ok ),
+
+    .pause       ( rw_pause ),
+    .active      ( rewind_active )
+);
 wire        ss_busy;         // savestate_busy from gba_top
 wire        ss_loading;      // Phase 1+2 active — pause core to prevent SDRAM contention
 wire        ss_load_done;    // load_done from gba_top
@@ -1863,14 +1970,16 @@ save_state_controller ss_ctrl (
     .ss_save              ( ss_save ),
     .ss_load              ( ss_load ),
     .ss_din               ( ss_din ),
-    .ss_dout              ( ss_dout ),
+    .ss_dout              ( ss_dout_ctrl ),
     .ss_addr              ( ss_addr ),
     .ss_rnw               ( ss_rnw ),
-    .ss_req               ( ss_req ),
+    .ss_req               ( ss_req & ~rw_owner ),
     .ss_be                ( ss_be ),
-    .ss_ack               ( ss_ack ),
+    .ss_ack               ( ss_ack_ctrl ),
     .ss_busy              ( ss_busy ),
-    .load_done            ( ss_load_done ),
+    .load_done            ( ss_load_done & ~rw_owner ),
+    .rw_hold              ( rw_owner ),
+    .ctrl_idle            ( ss_ctrl_idle ),
     // SDRAM staging
     .sdram_wr_req         ( ss_sdram_wr_req ),
     .sdram_wr_addr        ( ss_sdram_wr_addr ),
@@ -1910,8 +2019,9 @@ gba_top #(
     .SramFlashEnable     ( ~quirk_sram ),
     .memory_remap        ( quirk_memory_remap ),
     .increaseSSHeaderCount(1'b0),
-    .save_state          ( ss_save ),
-    .load_state          ( ss_load ),
+    .save_state          ( gba_save ),
+    .load_state          ( gba_load ),
+    .rewind_mode         ( rw_mode ),
     .maxpixels           ( quirk_sprite ),
     .specialmodule       ( quirk_gpio | force_rtc_s ),
     // solar/tilt/rumble removed to save ALMs
@@ -1959,7 +2069,7 @@ gba_top #(
     .save_bus_idle       ( gba_save_bus_idle ),
     .load_done           ( ss_load_done ),
     .savestate_busy      ( ss_busy ),
-    .sleep_external      ( ss_loading | save_unload_pause ),
+    .sleep_external      ( (ss_loading & ~rw_owner) | save_unload_pause | rw_pause ),
     // Input
     .KeyA                ( key_a ),
     .KeyB                ( key_b ),

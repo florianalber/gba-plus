@@ -12,7 +12,7 @@
           { "id": 4, "name": "L", "key": "pad_trig_l" },
           { "id": 5, "name": "R", "key": "pad_trig_r" },
           { "id": 6, "name": "Fast Forward", "key": "pad_btn_y" },
-          { "id": 7, "name": "Turbo", "key": "pad_btn_x" }
+          { "id": 7, "name": "Rewind / Turbo", "key": "pad_btn_x" }
         ]
       }
     ]

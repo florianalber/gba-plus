@@ -107,6 +107,26 @@
         ]
       },
       {
+        "name": "Rewind (X Button)",
+        "id": 28,
+        "type": "list",
+        "enabled": true,
+        "address": "0x94",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 1,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "On",
+            "value": 1
+          }
+        ]
+      },
+      {
         "name": "Force Quirk (Dangerous)",
         "id": 30,
         "type": "list",

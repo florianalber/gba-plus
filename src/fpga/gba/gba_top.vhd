@@ -38,6 +38,7 @@ entity gba_top is
       increaseSSHeaderCount : in     std_logic;
       save_state            : in     std_logic;
       load_state            : in     std_logic;
+      rewind_mode           : in     std_logic := '0';              -- save_state without WRam Large (rewind snapshot)
       maxpixels             : in     std_logic;                    -- limit pixels per line
       specialmodule         : in     std_logic;                    -- 0 = off, 1 = use gamepak GPIO Port at address 0x080000C4..0x080000C8
       -- solar/tilt/rumble removed to save ALMs (only affects <2% of games)
@@ -454,6 +455,7 @@ begin
       increaseSSHeaderCount => increaseSSHeaderCount,
       save                  => savestate_savestate,
       load                  => savestate_loadstate,
+      rewind_mode           => rewind_mode,
       savestate_address     => savestate_address,
       savestate_busy        => savestate_busy,      
 
