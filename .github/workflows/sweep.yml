@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         seed: ${{ fromJSON(github.event.inputs.seeds || '[3,4,7]') }}
-        config: ${{ fromJSON(github.event.inputs.configs || '[{"name":"base","overrides":""},{"name":"balanced","overrides":"OPTIMIZATION_MODE=BALANCED;OPTIMIZATION_TECHNIQUE=BALANCED"},{"name":"hiperf","overrides":"OPTIMIZATION_MODE=HIGH PERFORMANCE EFFORT"},{"name":"pack-medium","overrides":"ALM_REGISTER_PACKING_EFFORT=MEDIUM"},{"name":"nodup","overrides":"PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION=OFF;ROUTER_LCELL_INSERTION_AND_LOGIC_DUPLICATION=OFF"},{"name":"quickfit","overrides":"PLACEMENT_EFFORT_MULTIPLIER=1.0;PHYSICAL_SYNTHESIS_EFFORT=NORMAL"},{"name":"area-combo","overrides":"OPTIMIZATION_TECHNIQUE=BALANCED;ALM_REGISTER_PACKING_EFFORT=MEDIUM;PHYSICAL_SYNTHESIS_COMBO_LOGIC_FOR_AREA=ON"}]') }}
+        config: ${{ fromJSON(github.event.inputs.configs || '[{"name":"area","overrides":"OPTIMIZATION_TECHNIQUE=AREA"},{"name":"noresyn","overrides":"PRE_MAPPING_RESYNTHESIS=OFF"},{"name":"area-noresyn","overrides":"OPTIMIZATION_TECHNIQUE=AREA;PRE_MAPPING_RESYNTHESIS=OFF"},{"name":"physsyn-off","overrides":"PHYSICAL_SYNTHESIS_COMBO_LOGIC=OFF;PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION=OFF;PHYSICAL_SYNTHESIS_REGISTER_RETIMING=OFF;PHYSICAL_SYNTHESIS_ASYNCHRONOUS_SIGNAL_PIPELINING=OFF"},{"name":"area-noresyn-physoff","overrides":"OPTIMIZATION_TECHNIQUE=AREA;PRE_MAPPING_RESYNTHESIS=OFF;PHYSICAL_SYNTHESIS_COMBO_LOGIC=OFF;PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION=OFF;PHYSICAL_SYNTHESIS_REGISTER_RETIMING=OFF;PHYSICAL_SYNTHESIS_ASYNCHRONOUS_SIGNAL_PIPELINING=OFF"},{"name":"autofit","overrides":"FITTER_EFFORT=AUTO FIT"}]') }}
     name: ${{ matrix.config.name }} / seed ${{ matrix.seed }}
     steps:
       - name: Checkout
