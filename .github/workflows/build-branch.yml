@@ -134,6 +134,22 @@ jobs:
             ${{ env.PACKAGE_ZIP }}.sha256
             dist/florianalber.GBAPlus_*.provenance.json
 
+      - name: Power estimate (informational)
+        if: always()
+        continue-on-error: true
+        run: |
+          # Vectorless PowerPlay estimate of the fitted design. Never gates a
+          # build; the numbers are printed so they can be read from the log.
+          docker run --rm --platform linux/amd64 \
+            -v "${{ github.workspace }}:/build" -w /build/src/fpga/build \
+            raetro/quartus@sha256:817a783727492269d33aa98c903e8efc216e95d785ee76bfc8f426eddee98d0b \
+            quartus_pow gba_pocket -c ap_core > build_output/quartus-pow.log 2>&1 || {
+              tail -n 60 build_output/quartus-pow.log; exit 1; }
+          echo "=== POWER SUMMARY ==="
+          cat src/fpga/build/output_files/ap_core.pow.summary
+          echo "=== POWER REPORT ==="
+          cut -c1-220 src/fpga/build/output_files/ap_core.pow.rpt | head -n 2500
+
       - name: Extract timing closure failures
         if: always()
         run: |
@@ -185,6 +201,8 @@ jobs:
             src/fpga/build/output_files/ap_core.sta.summary
             src/fpga/build/output_files/ap_core.sta.rpt
             src/fpga/build/output_files/ap_core.flow.rpt
+            src/fpga/build/output_files/ap_core.pow.rpt
+            src/fpga/build/output_files/ap_core.pow.summary
             build_output/resource-usage.json
             build_output/resource-usage.md
             build_output/reports/
