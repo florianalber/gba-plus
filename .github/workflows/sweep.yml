@@ -1,0 +1,68 @@
+name: Sweep
+
+# Parallel Quartus experiments: fitter seeds x optional QSF overrides.
+# Nothing here gates or packages a release; every job prints its area,
+# timing and phase durations to the log and the job summary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: "JSON list of fitter seeds"
+        required: true
+        default: "[1,2,3,4,5,6,7,8]"
+      configs:
+        description: 'JSON list of {"name":..., "overrides":"NAME=VALUE;..."}'
+        required: true
+        default: '[{"name":"base","overrides":""}]'
+  push:
+    branches: ['claude/project-thread-ks7ock']
+
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(github.event.inputs.seeds || '[3,4,7]') }}
+        config: ${{ fromJSON(github.event.inputs.configs || '[{"name":"base","overrides":""},{"name":"balanced","overrides":"OPTIMIZATION_MODE=BALANCED;OPTIMIZATION_TECHNIQUE=BALANCED"},{"name":"hiperf","overrides":"OPTIMIZATION_MODE=HIGH PERFORMANCE EFFORT"},{"name":"pack-medium","overrides":"ALM_REGISTER_PACKING_EFFORT=MEDIUM"},{"name":"nodup","overrides":"PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION=OFF;ROUTER_LCELL_INSERTION_AND_LOGIC_DUPLICATION=OFF"},{"name":"quickfit","overrides":"PLACEMENT_EFFORT_MULTIPLIER=1.0;PHYSICAL_SYNTHESIS_EFFORT=NORMAL"},{"name":"area-combo","overrides":"OPTIMIZATION_TECHNIQUE=BALANCED;ALM_REGISTER_PACKING_EFFORT=MEDIUM;PHYSICAL_SYNTHESIS_COMBO_LOGIC_FOR_AREA=ON"}]') }}
+    name: ${{ matrix.config.name }} / seed ${{ matrix.seed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile
+        env:
+          K3V_SEED: ${{ matrix.seed }}
+          K3V_QSF_OVERRIDES: ${{ matrix.config.overrides }}
+        run: |
+          mkdir -p build_output
+          set -o pipefail
+          docker run --rm --platform linux/amd64 \
+            -e K3V_SEED -e K3V_QSF_OVERRIDES \
+            -v "${{ github.workspace }}:/build" -w /build \
+            raetro/quartus@sha256:817a783727492269d33aa98c903e8efc216e95d785ee76bfc8f426eddee98d0b \
+            quartus_sh -t generate.tcl > build_output/quartus-build.log 2>&1 || {
+              tail -n 200 build_output/quartus-build.log; exit 1; }
+
+      - name: Report
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.config.name }} / seed ${{ matrix.seed }}"
+            echo '```'
+            echo "SWEEP config=${{ matrix.config.name }} seed=${{ matrix.seed }}"
+            grep -E 'ALMs|RAM Blocks|DSP' src/fpga/build/output_files/ap_core.fit.summary || true
+            scripts/print_timing.sh \
+              src/fpga/build/output_files/ap_core.sta.summary \
+              build_output/reports/ap_core.sta.clock_summary.rpt || true
+            grep -E 'Experiment:|elapsed time is|Elapsed time:|Critical Warning' build_output/quartus-build.log || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Entity utilisation
+        if: always() && matrix.seed == 3
+        run: |
+          awk '/; Fitter Resource Utilization by Entity/{p=1} p&&/^\+-/{n++} p{print} n>=4{exit}' \
+            src/fpga/build/output_files/ap_core.fit.rpt | cut -c1-140 | awk 'length($0)>0' | \
+            awk -F';' 'NR<6 || $2 ~ /^ {1,13}\|/' || true
