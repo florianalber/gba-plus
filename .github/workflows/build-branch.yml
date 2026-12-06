@@ -8,8 +8,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
-  build:
+  # Regressions run next to the Quartus compile instead of in front of it.
+  # The build job refuses to publish a package unless this job succeeded.
+  test:
+    name: regressions
     runs-on: ubuntu-latest
 
     steps:
@@ -23,6 +30,13 @@ jobs:
 
       - name: Run regressions
         run: python3 scripts/run_tests.py
+
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Compile
         run: |
@@ -73,6 +87,26 @@ jobs:
             build_output/reports/ap_core.sta.sram_output_hold.rpt \
             build_output/reports/ap_core.sta.sram_input_hold.rpt \
             build_output/reports/ap_core.sta.snapshot_cdc_net_delay.rpt
+
+      - name: Require green regressions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The regressions job finishes long before the fitter does; poll
+          # briefly in case it was queued late, then insist on success.
+          for attempt in $(seq 1 60); do
+            read -r status conclusion < <(gh api \
+              "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs" \
+              --jq '.jobs[] | select(.name == "regressions") | "\(.status) \(.conclusion)"')
+            echo "regressions: ${status:-unknown} ${conclusion:-}"
+            if [ "$status" = "completed" ]; then
+              test "$conclusion" = "success"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "regressions did not finish in time" >&2
+          exit 1
 
       - name: Reverse bitstream
         run: python3 scripts/reverse_bitstream.py src/fpga/build/output_files/ap_core.rbf pkg/Cores/florianalber.GBAPlus/bitstream.rbf_r

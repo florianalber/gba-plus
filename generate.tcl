@@ -9,6 +9,27 @@ if {[info exists ::env(K3V_PROJECT_ROOT)] && [file isdirectory $::env(K3V_PROJEC
 
 project_open -revision ap_core src/fpga/build/gba_pocket.qpf
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 4
+
+# Optional experiment hooks (used by the sweep workflow, never by release builds):
+#   K3V_SEED=<n>                         fitter seed
+#   K3V_QSF_OVERRIDES="NAME=VALUE;..."   global assignments replacing the QSF values
+if {[info exists ::env(K3V_SEED)] && $::env(K3V_SEED) ne ""} {
+    post_message "Experiment: SEED = $::env(K3V_SEED)"
+    set_global_assignment -name SEED $::env(K3V_SEED)
+}
+if {[info exists ::env(K3V_QSF_OVERRIDES)] && $::env(K3V_QSF_OVERRIDES) ne ""} {
+    foreach pair [split $::env(K3V_QSF_OVERRIDES) ";"] {
+        set pair [string trim $pair]
+        if {$pair eq ""} { continue }
+        set eq [string first "=" $pair]
+        if {$eq < 1} { error "bad K3V_QSF_OVERRIDES entry: $pair" }
+        set name [string trim [string range $pair 0 [expr {$eq - 1}]]]
+        set value [string trim [string range $pair [expr {$eq + 1}] end]]
+        post_message "Experiment: $name = $value"
+        set_global_assignment -name $name $value
+    }
+}
+
 execute_flow -compile
 project_close
 

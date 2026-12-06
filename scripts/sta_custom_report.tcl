@@ -38,6 +38,12 @@ set out_sum   "$report_dir/ap_core.sta.clock_summary.rpt"
 post_message "Generating setup timing paths report..."
 report_timing -setup -npaths 80 -detail full_path -file $out_setup
 
+# One line per endpoint: shows how many distinct registers are critical,
+# which the full-path report above hides behind 80 variants of one path.
+post_message "Generating setup endpoint summary..."
+report_timing -setup -npaths 200 -nworst 1 -detail summary \
+    -file "$report_dir/ap_core.sta.endpoints_setup.rpt"
+
 post_message "Generating 0C setup timing paths report..."
 set_operating_conditions 8_slow_1100mv_0c
 report_timing -setup -npaths 120 -detail full_path -file $out_setup_0c
