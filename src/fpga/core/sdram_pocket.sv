@@ -4,6 +4,9 @@
 // Ch1: ROM burst-4 reads (64-bit) + single 16-bit writes for ROM loading
 // Ch2: EWRAM 32-bit reads/writes (burst-4 read, capture first 2 words;
 //       two sequential WRITEs for 32-bit write)
+// Ch3: Rewind 64-bit reads/writes at 64-bit aligned DWORD addresses
+//       (burst-4 read, capture all 4 words; four sequential WRITEs).
+//       Lowest priority, so it only uses cycles the core leaves free.
 //
 // Based on GBA_MiSTer sdram.sv (Sorgelig, GPL-3.0).
 // Originally simplified to 1-channel for ROM only. Ch2 re-added to move
@@ -47,6 +50,14 @@ module sdram_pocket (
     input  wire [31:0] ch2_din,      // 32-bit write data
     output reg  [31:0] ch2_dout,     // 32-bit read data (valid when ch2_ready=1)
     output reg         ch2_ready,    // Ch2 operation complete pulse
+
+    // Ch3: rewind snapshot copy (lowest priority)
+    input  wire        ch3_rd,       // Read request pulse
+    input  wire        ch3_wr,       // Write request pulse
+    input  wire [24:0] ch3_addr,     // DWORD address, must be even (64-bit aligned)
+    input  wire [63:0] ch3_din,      // 64-bit write data
+    output reg  [63:0] ch3_dout,     // 64-bit read data (valid when ch3_ready=1)
+    output reg         ch3_ready,    // Ch3 operation complete pulse
 
     // Ready signal — high when init complete and controller can accept requests
     output wire        sdram_ready,
@@ -130,6 +141,9 @@ localparam STATE_IDLE_2   = 4'd7;
 localparam STATE_IDLE_1   = 4'd8;   // Check refresh before returning to IDLE
 localparam STATE_RFSH     = 4'd9;
 localparam STATE_CH2_WR2  = 4'd10;  // Second 16-bit WRITE for ch2 32-bit writes
+localparam STATE_CH3_WR2  = 4'd11;  // Words 2..4 of a ch3 64-bit write
+localparam STATE_CH3_WR3  = 4'd12;
+localparam STATE_CH3_WR4  = 4'd13;
 
 reg  [3:0] state = STATE_STARTUP;
 reg [13:0] refresh_count = STARTUP_REFRESH_MAX - STARTUP_CYCLES;
@@ -145,12 +159,14 @@ reg        req_pending      = 0;
 reg        req_is_write     = 0;
 reg        req_is_ch2       = 0;  // Current request is ch2 (EWRAM)
 reg        req_is_ch2_write = 0;  // Current request is ch2 write
+reg        req_is_ch3       = 0;  // Current request is ch3 (rewind)
 reg [24:0] req_addr         = 0;
 reg [15:0] req_wdata        = 0;
 
 localparam CAPTURE_DELAY = CAS_LATENCY + BURST_COUNT; // 2 + 4 = 6
 reg [CAPTURE_DELAY:0] data_ready_delay = 0;
 reg        capture_is_ch2   = 0;  // Read data should go to ch2_dout
+reg        capture_is_ch3   = 0;  // Read data should go to ch3_dout
 reg [15:0] dq_reg           = 0;
 reg [12:0] cas_addr         = 0;
 
@@ -166,6 +182,12 @@ reg        ch2_wr_rq   = 0;
 reg [24:0] ch2_rq_addr = 0;
 reg [31:0] ch2_rq_din  = 0;
 
+// Ch3 sticky request latches
+reg        ch3_rd_rq   = 0;
+reg        ch3_wr_rq   = 0;
+reg [24:0] ch3_rq_addr = 0;
+reg [63:0] ch3_rq_din  = 0;
+
 // ============================================================
 // Main State Machine
 // ============================================================
@@ -176,6 +198,7 @@ always @(posedge clk) begin
     command    <= CMD_NOP;
     rd_ready   <= 0;
     ch2_ready  <= 0;
+    ch3_ready  <= 0;
 
     refresh_count <= refresh_count + 1'd1;
 
@@ -187,11 +210,14 @@ always @(posedge clk) begin
     // Burst-4 returns 4 words. Ch2 uses first 2 (one DWORD), ch1 uses all 4.
     // capture_is_ch2 stays set through all 4 words to suppress spurious rd_ready.
     if (data_ready_delay[3]) begin
-        if (capture_is_ch2) ch2_dout[15:0]  <= dq_reg;
-        else                rd_data[15:0]   <= dq_reg;
+        if (capture_is_ch3)      ch3_dout[15:0]  <= dq_reg;
+        else if (capture_is_ch2) ch2_dout[15:0]  <= dq_reg;
+        else                     rd_data[15:0]   <= dq_reg;
     end
     if (data_ready_delay[2]) begin
-        if (capture_is_ch2) begin
+        if (capture_is_ch3) begin
+            ch3_dout[31:16] <= dq_reg;
+        end else if (capture_is_ch2) begin
             ch2_dout[31:16] <= dq_reg;
             ch2_ready       <= 1;
         end else begin
@@ -199,16 +225,22 @@ always @(posedge clk) begin
         end
     end
     if (data_ready_delay[1]) begin
-        if (!capture_is_ch2) begin
+        if (capture_is_ch3) begin
+            ch3_dout[47:32] <= dq_reg;
+        end else if (!capture_is_ch2) begin
             rd_data_second[15:0] <= dq_reg;
             rd_ready             <= 1;
         end
     end
     if (data_ready_delay[0]) begin
-        if (!capture_is_ch2) begin
+        if (capture_is_ch3) begin
+            ch3_dout[63:48] <= dq_reg;
+            ch3_ready       <= 1;
+        end else if (!capture_is_ch2) begin
             rd_data_second[31:16] <= dq_reg;
         end
         capture_is_ch2 <= 0; // Clear after all burst words processed
+        capture_is_ch3 <= 0;
     end
 
     // Sticky request latches (MiSTer pattern)
@@ -230,14 +262,26 @@ always @(posedge clk) begin
         ch2_rq_din  <= ch2_din;
     end
 
+    // Ch3 sticky latches
+    if (ch3_rd) begin
+        ch3_rd_rq   <= 1;
+        ch3_rq_addr <= ch3_addr;
+    end
+    if (ch3_wr) begin
+        ch3_wr_rq   <= 1;
+        ch3_rq_addr <= ch3_addr;
+        ch3_rq_din  <= ch3_din;
+    end
+
     // Dequeue into processing pipeline
-    // Priority: ch1 read > ch1 write > ch2 (read or write)
+    // Priority: ch1 read > ch1 write > ch2 (read or write) > ch3 (rewind)
     if (!req_pending && state == STATE_IDLE) begin
         if (rd_rq | rd_req) begin
             req_pending      <= 1;
             req_is_write     <= 0;
             req_is_ch2       <= 0;
             req_is_ch2_write <= 0;
+            req_is_ch3       <= 0;
             req_addr         <= {rd_addr[23:0], 1'b0};
             rd_rq            <= 0;
         end else if (wr_rq) begin
@@ -245,6 +289,7 @@ always @(posedge clk) begin
             req_is_write     <= 1;
             req_is_ch2       <= 0;
             req_is_ch2_write <= 0;
+            req_is_ch3       <= 0;
             req_addr         <= wr_rq_addr;
             req_wdata        <= wr_rq_data;
             wr_rq            <= 0;
@@ -253,6 +298,7 @@ always @(posedge clk) begin
             req_is_write     <= 0;
             req_is_ch2       <= 1;
             req_is_ch2_write <= 0;
+            req_is_ch3       <= 0;
             req_addr         <= {ch2_rq_addr[23:0], 1'b0};
             ch2_rd_rq        <= 0;
         end else if (ch2_wr_rq) begin
@@ -260,9 +306,26 @@ always @(posedge clk) begin
             req_is_write     <= 1;
             req_is_ch2       <= 1;
             req_is_ch2_write <= 1;
+            req_is_ch3       <= 0;
             req_addr         <= {ch2_rq_addr[23:0], 1'b0};
             ch2_rq_din       <= ch2_rq_din; // Hold write data
             ch2_wr_rq        <= 0;
+        end else if (ch3_rd_rq) begin
+            req_pending      <= 1;
+            req_is_write     <= 0;
+            req_is_ch2       <= 0;
+            req_is_ch2_write <= 0;
+            req_is_ch3       <= 1;
+            req_addr         <= {ch3_rq_addr[23:1], 2'b00};
+            ch3_rd_rq        <= 0;
+        end else if (ch3_wr_rq) begin
+            req_pending      <= 1;
+            req_is_write     <= 1;
+            req_is_ch2       <= 0;
+            req_is_ch2_write <= 0;
+            req_is_ch3       <= 1;
+            req_addr         <= {ch3_rq_addr[23:1], 2'b00};
+            ch3_wr_rq        <= 0;
         end
     end
 
@@ -305,8 +368,8 @@ always @(posedge clk) begin
                 sd_addr <= req_addr[24:12];
                 sd_ba   <= req_addr[11:10];
 
-                if (req_is_ch2 && req_is_ch2_write) begin
-                    // Ch2 write: no auto-precharge on first WRITE
+                if ((req_is_ch2 && req_is_ch2_write) || (req_is_ch3 && req_is_write)) begin
+                    // Ch2/ch3 write: no auto-precharge on first WRITE
                     cas_addr <= {2'b00, 1'b0, req_addr[9:0]};
                 end else if (req_is_write) begin
                     // Ch1 single-word write: auto-precharge
@@ -336,6 +399,11 @@ always @(posedge clk) begin
                 command <= CMD_WRITE;
                 dram_dq <= ch2_rq_din[15:0];
                 state   <= STATE_CH2_WR2;
+            end else if (req_is_ch3 && req_is_write) begin
+                // Ch3 64-bit write: first word
+                command <= CMD_WRITE;
+                dram_dq <= ch3_rq_din[15:0];
+                state   <= STATE_CH3_WR2;
             end else if (req_is_write) begin
                 // Ch1 16-bit write
                 command     <= CMD_WRITE;
@@ -343,10 +411,11 @@ always @(posedge clk) begin
                 req_pending <= 0;
                 state       <= STATE_IDLE_5;
             end else begin
-                // Read (ch1 or ch2)
+                // Read (ch1, ch2 or ch3)
                 command     <= CMD_READ;
                 req_pending <= 0;
                 if (req_is_ch2) capture_is_ch2 <= 1;
+                if (req_is_ch3) capture_is_ch3 <= 1;
                 data_ready_delay[CAPTURE_DELAY] <= 1;
                 state       <= STATE_IDLE_5;
             end
@@ -361,6 +430,34 @@ always @(posedge clk) begin
             sd_addr     <= {2'b00, 1'b1, cas_addr[9:1], 1'b1}; // Auto-precharge, column+1
             req_pending <= 0;
             ch2_ready   <= 1;
+            state       <= STATE_IDLE_5;
+        end
+
+        // --------------------------------------------------------
+        // Ch3 write: words 2..4, auto-precharge on the last one.
+        // The four columns share one burst-4 block (address is 64-bit
+        // aligned), so they stay inside the row opened by ACTIVE.
+        // --------------------------------------------------------
+        STATE_CH3_WR2: begin
+            command <= CMD_WRITE;
+            dram_dq <= ch3_rq_din[31:16];
+            sd_addr <= {2'b00, 1'b0, cas_addr[9:2], 2'b01};
+            state   <= STATE_CH3_WR3;
+        end
+
+        STATE_CH3_WR3: begin
+            command <= CMD_WRITE;
+            dram_dq <= ch3_rq_din[47:32];
+            sd_addr <= {2'b00, 1'b0, cas_addr[9:2], 2'b10};
+            state   <= STATE_CH3_WR4;
+        end
+
+        STATE_CH3_WR4: begin
+            command     <= CMD_WRITE;
+            dram_dq     <= ch3_rq_din[63:48];
+            sd_addr     <= {2'b00, 1'b1, cas_addr[9:2], 2'b11}; // Auto-precharge
+            req_pending <= 0;
+            ch3_ready   <= 1;
             state       <= STATE_IDLE_5;
         end
 
@@ -399,6 +496,10 @@ always @(posedge clk) begin
         ch2_ready        <= 0;
         data_ready_delay <= 0;
         capture_is_ch2   <= 0;
+        capture_is_ch3   <= 0;
+        ch3_ready        <= 0;
+        ch3_rd_rq        <= 0;
+        ch3_wr_rq        <= 0;
         req_pending      <= 0;
         wr_rq            <= 0;
         rd_rq            <= 0;

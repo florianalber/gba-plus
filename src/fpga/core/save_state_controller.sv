@@ -66,6 +66,11 @@ module save_state_controller (
     input  wire [31:0] sdram_rd_data_second,
     input  wire        sdram_rd_ready,
 
+    // Rewind shares gba_savestates: while it owns the save state bus the load
+    // serve phase must not start (it takes the SDRAM read port from the ROM).
+    input  wire        rw_hold,
+    output wire        ctrl_idle,         // nothing running, staged or queued
+
     // Status
     output wire        ss_serving_active, // High during Phase 2 (read mux select)
     output wire        ss_loading         // High during Phase 1+2 (pause core to prevent SDRAM contention)
@@ -304,6 +309,9 @@ assign ss_serving_active = (state >= S_LOAD_TRIGGER && state <= S_LOAD_COMPLETE)
 // which would starve writes and overflow the load FIFO on read-heavy games (e.g. F-Zero).
 assign ss_loading = save_state_loading;
 
+assign ctrl_idle = (state == S_NONE) && !save_state_loading && fifo_load_empty &&
+                   !savestate_start_s && !savestate_load_s;
+
 always @(posedge clk_sys) begin
     prev_ss_busy         <= ss_busy;
     prev_savestate_start <= savestate_start_s;
@@ -438,7 +446,7 @@ always @(posedge clk_sys) begin
                 // Read next 64-bit entry from FIFO
                 fifo_load_read_req <= 1;
                 state <= S_STAGE_FIFO_WAIT;
-            end else if (staging_complete && savestate_load_cmd) begin
+            end else if (staging_complete && savestate_load_cmd && !rw_hold) begin
                 // All data staged and APF load command received → Phase 2
                 state <= S_LOAD_TRIGGER;
             end else begin
@@ -500,7 +508,7 @@ always @(posedge clk_sys) begin
             // Waiting for FIFO data or staging completion + load command
             if (~fifo_load_empty) begin
                 state <= S_STAGE_FIFO_RD;
-            end else if (staging_complete && savestate_load_cmd) begin
+            end else if (staging_complete && savestate_load_cmd && !rw_hold) begin
                 state <= S_LOAD_TRIGGER;
             end
         end

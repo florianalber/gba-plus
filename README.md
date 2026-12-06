@@ -41,6 +41,7 @@ the relevant engine-level differences.
 - RTC with powered-off catch-up and separate per-game `.rtc` state
 - Save states and sleep
 - Fast-forward on Y, with Fastest and Stable rendering modes
+- Rewind on X (hold): one snapshot per second, about a minute back; off while Button Turbo uses X
 - Button turbo on X
 - Display filters and high-quality audio
 

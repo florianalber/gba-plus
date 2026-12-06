@@ -25,6 +25,7 @@ entity gba_savestates is
       increaseSSHeaderCount  : in     std_logic;  
       save                   : in     std_logic;  
       load                   : in     std_logic;
+      rewind_mode            : in     std_logic := '0'; -- save without WRam Large: it stays in SDRAM and is copied there
       savestate_address      : in     integer;
       savestate_busy         : out    std_logic;
 
@@ -394,7 +395,11 @@ begin
                end if;
             
             when SAVEMEMORY_NEXT =>
-               if (savetype_counter < SAVETYPESCOUNT) then
+               if (rewind_mode = '1' and savetype_counter = 0) then
+                  -- keep the file layout, only step over the WRam Large entries
+                  bus_out_Adr      <= std_logic_vector(unsigned(bus_out_Adr) + savetypes(0).count);
+                  savetype_counter <= 1;
+               elsif (savetype_counter < SAVETYPESCOUNT) then
                   state        <= SAVEMEMORY_READ;
                   first_dword  <= '1';
                   count        <= 2;
