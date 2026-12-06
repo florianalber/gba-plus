@@ -56,7 +56,8 @@ module sdram_pocket (
     input  wire        ch3_wr,       // Write request pulse
     input  wire [24:0] ch3_addr,     // DWORD address, must be even (64-bit aligned)
     input  wire [63:0] ch3_din,      // 64-bit write data
-    output reg  [63:0] ch3_dout,     // 64-bit read data (valid when ch3_ready=1)
+    output wire [63:0] ch3_dout,     // 64-bit read data, valid from ch3_ready until the next
+                                     // read on ch1 or ch3 completes (shares the ch1 registers)
     output reg         ch3_ready,    // Ch3 operation complete pulse
 
     // Ready signal — high when init complete and controller can accept requests
@@ -149,6 +150,7 @@ reg  [3:0] state = STATE_STARTUP;
 reg [13:0] refresh_count = STARTUP_REFRESH_MAX - STARTUP_CYCLES;
 
 assign sdram_ready = (state != STATE_STARTUP);
+assign ch3_dout    = {rd_data_second, rd_data};
 assign wr_pending  = wr_rq;
 
 // ============================================================
@@ -209,15 +211,15 @@ always @(posedge clk) begin
     // Capture burst data — route to ch1 or ch2 based on capture_is_ch2
     // Burst-4 returns 4 words. Ch2 uses first 2 (one DWORD), ch1 uses all 4.
     // capture_is_ch2 stays set through all 4 words to suppress spurious rd_ready.
+    // Ch3 lands in the ch1 registers: ch1 consumers sample them only at
+    // rd_ready and the clock after, and no other read can complete before the
+    // ch3 consumer has taken its data, so the registers can be shared.
     if (data_ready_delay[3]) begin
-        if (capture_is_ch3)      ch3_dout[15:0]  <= dq_reg;
-        else if (capture_is_ch2) ch2_dout[15:0]  <= dq_reg;
-        else                     rd_data[15:0]   <= dq_reg;
+        if (capture_is_ch2) ch2_dout[15:0]  <= dq_reg;
+        else                rd_data[15:0]   <= dq_reg;
     end
     if (data_ready_delay[2]) begin
-        if (capture_is_ch3) begin
-            ch3_dout[31:16] <= dq_reg;
-        end else if (capture_is_ch2) begin
+        if (capture_is_ch2) begin
             ch2_dout[31:16] <= dq_reg;
             ch2_ready       <= 1;
         end else begin
@@ -225,19 +227,15 @@ always @(posedge clk) begin
         end
     end
     if (data_ready_delay[1]) begin
-        if (capture_is_ch3) begin
-            ch3_dout[47:32] <= dq_reg;
-        end else if (!capture_is_ch2) begin
+        if (!capture_is_ch2) begin
             rd_data_second[15:0] <= dq_reg;
-            rd_ready             <= 1;
+            rd_ready             <= ~capture_is_ch3;
         end
     end
     if (data_ready_delay[0]) begin
-        if (capture_is_ch3) begin
-            ch3_dout[63:48] <= dq_reg;
-            ch3_ready       <= 1;
-        end else if (!capture_is_ch2) begin
+        if (!capture_is_ch2) begin
             rd_data_second[31:16] <= dq_reg;
+            ch3_ready             <= capture_is_ch3;
         end
         capture_is_ch2 <= 0; // Clear after all burst words processed
         capture_is_ch3 <= 0;

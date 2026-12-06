@@ -315,12 +315,12 @@ module tb_rewind;
         if (($time - t_wake) > copy_ms_max_ns) copy_ms_max_ns = $time - t_wake;
         $display("capture %0d: background EWRAM copy took %0.3f ms after wake", gen, ($time - t_wake) / 1.0e6);
         // header + non-EWRAM entries
-        if ({ram_dword(base + 25'h18345), ram_dword(base + 25'h18344)} !== entry_data(gen, 0))
+        if ({ram_dword(base + 1), ram_dword(base)} !== entry_data(gen, 0))
             fail("slot: header entry wrong");
         ca = 2;
         for (i = 0; i < NON_EWRAM_ENTRIES; i = i + 1) begin
             if (ca == EWRAM_FIRST_ADDR) ca = ca + EWRAM_DWORDS;
-            if ({ram_dword(base + ca - 1), ram_dword(base + ca - 2)} !== entry_data(gen, ca)) begin
+            if ({ram_dword(base + ca + 1), ram_dword(base + ca)} !== entry_data(gen, ca)) begin
                 if (errors < 20) $display("  entry addr %0d wrong", ca);
                 fail("slot: entry wrong");
             end
@@ -328,8 +328,8 @@ module tb_rewind;
         end
         // EWRAM as it was when the core stopped
         for (i = 0; i < EWRAM_DWORDS; i = i + 1) begin
-            if (ram_dword(base + 324 + i) !== ew_snap[s][i]) begin
-                if (errors < 20) $display("  slot EWRAM dword %0d: got %h want %h", i, ram_dword(base + 324 + i), ew_snap[s][i]);
+            if (ram_dword(base + 326 + i) !== ew_snap[s][i]) begin
+                if (errors < 20) $display("  slot EWRAM dword %0d: got %h want %h", i, ram_dword(base + 326 + i), ew_snap[s][i]);
                 fail("slot: EWRAM differs from the state at capture time");
             end
         end

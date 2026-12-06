@@ -17,9 +17,8 @@
 //      SDRAM channel 3 as 64-bit bursts with a posted acknowledge, so
 //      gba_savestates reads the next entry while the previous one is stored.
 //
-// Slot layout equals the save state file layout used by the load staging:
-// entry I (64 bit) at slot DWORD offset 2*I, the header entry last. Data is
-// stored as gba_savestates delivers it (no bridge byte swap).
+// A slot is addressed with the gba_savestates bus address (header at 0,
+// entries from 2), and data is stored as gba_savestates delivers it.
 //
 // Rewinding loads the slots newest to oldest through the normal
 // gba_savestates load path, one step every 2**STEP_BITS clocks. After each
@@ -54,13 +53,13 @@ module rewind_ctrl #(
     input  wire [25:0] ss_addr,
     input  wire [63:0] ss_din,
     output reg         ss_ack = 0,
-    output reg  [63:0] ss_dout,
+    output wire [63:0] ss_dout,
 
     // SDRAM channel 3
     output reg         ch3_rd = 0,
     output reg         ch3_wr = 0,
     output reg  [24:0] ch3_addr,
-    output reg  [63:0] ch3_din,
+    output wire [63:0] ch3_din,
     input  wire [63:0] ch3_dout,
     input  wire        ch3_ready,
 
@@ -73,11 +72,9 @@ module rewind_ctrl #(
     output wire        active        // rewinding: mute audio, ignore pad
 );
 
-    // Slot DWORD offset of the header entry and of the first EWRAM entry.
-    // gba_savestates addresses: 0 = header, 2.. = entries in save order,
-    // EWRAM starts at 2 + 68 + 256 = 326.
-    localparam [16:0] HEADER_OFFSET = 17'h18344;
-    localparam [16:0] EWRAM_OFFSET  = 17'd324;
+    // Slot DWORD offset = gba_savestates address: 0 = header, 2.. = entries in
+    // save order, EWRAM starts at 2 + 68 + 256 = 326.
+    localparam [16:0] EWRAM_OFFSET  = 17'd326;
 
     // ---------------------------------------------------------------
     // Ring bookkeeping
@@ -92,8 +89,7 @@ module rewind_ctrl #(
     reg  [5:0] slot = 0;   // slot of the running save, copy or load
     wire [6:0] slot_hi = SLOT_BASE_HI + {1'b0, slot};
 
-    wire [16:0] ss_offset = (ss_addr[25:1] == 25'd0) ? HEADER_OFFSET
-                                                     : ss_addr[16:0] - 17'd2;
+    wire [16:0] ss_offset = ss_addr[16:0];
 
     // ---------------------------------------------------------------
     // Copy-on-write page map: 1 = page already copied for this snapshot
@@ -134,6 +130,11 @@ module rewind_ctrl #(
     reg [8:0] cpage = 0;
     reg [5:0] cblk  = 0;
     reg       k_issue = 0;        // request for the current K state not sent yet
+
+    // Write data needs no register here: the SDRAM controller latches it with
+    // ch3_wr, and both sources are still stable in that clock.
+    assign ch3_din = (k == K_WRITE) ? ch3_dout : ss_din;
+    assign ss_dout = ch3_dout;
 
     assign page_copied = (k == K_WRITE) && ch3_ready && (cblk == 6'd63);
 
@@ -176,17 +177,14 @@ module rewind_ctrl #(
                 if (ss_rnw) begin
                     ch3_rd <= 1;                 // load: acknowledge when data is back
                 end else begin
-                    ch3_wr  <= 1;                // save: posted write
-                    ch3_din <= ss_din;
-                    ss_ack  <= 1;
+                    ch3_wr  <= 1;                // save: posted write, the SDRAM
+                    ss_ack  <= 1;                // controller latches ss_din with ch3_wr
                 end
             end else if (ss_req) begin
                 pend <= 1;
             end
-            if (ch3_ready && ss_rnw) begin
-                ss_dout <= ch3_dout;
-                ss_ack  <= 1;
-            end
+            if (ch3_ready && ss_rnw)
+                ss_ack <= 1;                     // ch3_dout holds until the next read
         end
 
         // -----------------------------------------------------------
@@ -236,7 +234,6 @@ module rewind_ctrl #(
                 end else if (ch3_ready) begin
                     ch3_wr   <= 1;
                     ch3_addr <= {1'b0, slot_hi, EWRAM_OFFSET + {1'b0, cpage, cblk, 1'b0}};
-                    ch3_din  <= ch3_dout;
                     k        <= K_WRITE;
                 end
             end
