@@ -53,7 +53,9 @@ def main() -> int:
     cases = [
         ("typical", ()),
         ("busy-game", ("tb_rewind.EW_WRITE_GAP=4", "tb_rewind.ROM_READ_GAP=2", "tb_rewind.SEED=7")),
-        ("fast-fetch-ring-wrap", ("tb_rewind.ENTRY_FETCH=1", "tb_rewind.CAPTURES=6", "tb_rewind.SEED=3")),
+        ("fast-fetch-ring-wrap-dense-display-off",
+         ("tb_rewind.ENTRY_FETCH=1", "tb_rewind.CAPTURES=6", "tb_rewind.SEED=3",
+          "tb_rewind.RATE=3", "tb_rewind.FRAME_CLOCKS=0")),
     ]
     if args.quick:
         cases = cases[:1]

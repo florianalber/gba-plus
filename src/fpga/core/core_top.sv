@@ -1668,7 +1668,7 @@ reg force_rtc = 0;        // 0 = Off, 1 = Force enable RTC/GPIO
 reg [1:0] turbo_mode = 0; // 0 = Disabled, 1 = Turbo A, 2 = Turbo B
 reg ff_video_stable = 1'b1; // 0 = Classic FF, 1 = wait for complete rendered lines
 reg [1:0] ff_speed = 2'd2;  // 0 = Unlimited, 1 = 1.5x, 2 = 2x, 3 = 3x
-reg rewind_on = 1'b1;       // 0 = Off, 1 = On (X button, only while Button Turbo is Disabled)
+reg [1:0] rewind_rate = 2'd3; // 0 = Off, 1/2/3 = snapshot every 1 / 0.5 / 0.25 s (X button, only while Button Turbo is Disabled)
 
 reg [13:0] reset_counter = 0;
 wire       core_reset = (reset_counter != 0);
@@ -1685,7 +1685,7 @@ always @(posedge clk_74a) begin
         32'h88: turbo_mode     <= bridge_wr_data[1:0];
         32'h8C: ff_video_stable <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
-        32'h94: rewind_on      <= bridge_wr_data[0];
+        32'h94: rewind_rate    <= bridge_wr_data[1:0];
         endcase
     end
 end
@@ -1705,8 +1705,8 @@ synch_3 ff_video_stable_sync(ff_video_stable, ff_video_stable_s, clk_sys);
 wire [1:0] ff_speed_s;
 synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
 
-wire rewind_on_s;
-synch_3 rewind_on_sync(rewind_on, rewind_on_s, clk_sys);
+wire [1:0] rewind_rate_s;
+synch_3 #(.WIDTH(2)) rewind_rate_sync(rewind_rate, rewind_rate_s, clk_sys);
 
 // ============================================================
 // Section 4: Video Output — framebuffer + raster scan
@@ -1801,7 +1801,7 @@ wire turbo_b = (turbo_mode_s == 2'd2) && x_button && turbo_pulse;
 
 // Rewind shares the X button with Button Turbo. Turbo keeps the button when
 // it is enabled; rewind (capture included) is then off.
-wire rewind_enable = rewind_on_s && (turbo_mode_s == 2'd0);
+wire [1:0] rewind_rate_eff = (turbo_mode_s == 2'd0) ? rewind_rate_s : 2'd0;
 wire rewind_button = x_button;
 wire rewind_active;          // stepping back: pad ignored, audio muted
 wire pad_on = ~rewind_active;
@@ -1910,7 +1910,8 @@ assign ss_ack  = rw_ack | ss_ack_ctrl;
 rewind_ctrl rewind (
     .clk         ( clk_sys ),
     .reset       ( reset_gba ),
-    .enable      ( rewind_enable ),
+    .rate        ( rewind_rate_eff ),
+    .frame_end   ( pixel_out_we && pixel_out_addr == 16'd38399 ),
     .button      ( rewind_button ),
     .ctrl_idle   ( ss_ctrl_idle & ~apf_save_pend & ~apf_load_pend ),
     .core_paused ( ss_loading | save_unload_pause | reset_gba ),

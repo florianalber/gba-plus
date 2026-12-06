@@ -33,11 +33,13 @@ module rewind_ctrl #(
     parameter [5:0] SLOT_COUNT    = 6'd62,   // 0x840000..0xFFFFFF
     parameter int   CAPTURE_BITS  = 25,      // capture every 3 * 2**CAPTURE_BITS clocks (1.000 s)
     parameter int   STEP_BITS     = 25,      // one rewind step every 2**STEP_BITS clocks (0.33 s), at most CAPTURE_BITS + 1
-    parameter int   SHOW_BITS     = 23       // core is released until 2**SHOW_BITS clocks after the load request (83 ms)
+    parameter int   SHOW_BITS     = 22       // core is released until 2**SHOW_BITS clocks after the load request (42 ms)
 ) (
     input  wire        clk,
     input  wire        reset,        // core reset: drop all snapshots
-    input  wire        enable,       // rewind setting
+    input  wire  [1:0] rate,         // rewind setting: 0 = off, 1 = one snapshot per capture
+                                     // period, 2 = two, 3 = four (stepping speeds up alike)
+    input  wire        frame_end,    // pulse when the GPU has drawn the last visible line
     input  wire        button,       // rewind button, held = step back
     input  wire        ctrl_idle,    // APF save state controller has nothing running or queued
     input  wire        core_paused,  // core is stopped for another reason
@@ -157,7 +159,21 @@ module rewind_ctrl #(
     // load request while rewinding.
     reg [CAPTURE_BITS+1:0] cap_cnt  = 0;
 
-    wire cap_due = &cap_cnt[CAPTURE_BITS+1:CAPTURE_BITS];
+    wire enable = (rate != 2'd0);
+
+    // capture period 3 * 2**CAPTURE_BITS clocks, a half or a quarter of it
+    wire cap_due =
+        (rate == 2'd3) ? ((|cap_cnt[CAPTURE_BITS+1:CAPTURE_BITS]) | (&cap_cnt[CAPTURE_BITS-1:CAPTURE_BITS-2])) :
+        (rate == 2'd2) ? (cap_cnt[CAPTURE_BITS+1] | (&cap_cnt[CAPTURE_BITS:CAPTURE_BITS-1])) :
+                         (&cap_cnt[CAPTURE_BITS+1:CAPTURE_BITS]);
+    // The stop is placed at the start of vblank. A game with the display off
+    // draws nothing, so the capture goes ahead when the timer runs out.
+    wire cap_go  = cap_due && (frame_end || (&cap_cnt));
+
+    wire step_due =
+        (rate == 2'd3) ? (|cap_cnt[STEP_BITS:STEP_BITS-2]) :
+        (rate == 2'd2) ? (|cap_cnt[STEP_BITS:STEP_BITS-1]) :
+                         cap_cnt[STEP_BITS];
 
     assign rewind_mode = saving;
     assign pause       = (m == M_HOLD);
@@ -265,7 +281,7 @@ module rewind_ctrl #(
         // -----------------------------------------------------------
         // Capture timer: runs while the game runs
         // -----------------------------------------------------------
-        if (!cap_due && !core_paused && m == M_IDLE)
+        if (!(&cap_cnt) && !core_paused && m == M_IDLE)
             cap_cnt <= cap_cnt + 1'd1;
 
         // -----------------------------------------------------------
@@ -280,7 +296,7 @@ module rewind_ctrl #(
                     rw_load    <= 1;
                     cap_cnt    <= 0;
                     m          <= M_LOAD_REQ;
-                end else if (can_start && !button && cap_due && !core_paused) begin
+                end else if (can_start && !button && cap_go && !core_paused) begin
                     slot    <= head;
                     owner   <= 1;
                     saving  <= 1;
@@ -349,11 +365,11 @@ module rewind_ctrl #(
             end
 
             M_HOLD: begin
-                if (!cap_cnt[STEP_BITS]) cap_cnt <= cap_cnt + 1'd1;
+                if (!step_due) cap_cnt <= cap_cnt + 1'd1;
                 if (!button || !enable) begin
                     cap_cnt <= 0;
                     m       <= M_IDLE;
-                end else if (cap_cnt[STEP_BITS] && count > 6'd1 && ctrl_idle && !ss_busy) begin
+                end else if (step_due && count > 6'd1 && ctrl_idle && !ss_busy) begin
                     // one snapshot further back; the one just shown is dropped
                     head     <= head_prev;
                     count    <= count - 1'd1;

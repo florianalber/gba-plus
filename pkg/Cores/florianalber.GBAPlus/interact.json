@@ -114,15 +114,23 @@
         "address": "0x94",
         "persist": true,
         "writeonly": true,
-        "defaultval": 1,
+        "defaultval": 3,
         "options": [
           {
             "name": "Off",
             "value": 0
           },
           {
-            "name": "On",
+            "name": "Coarse, 62 s back",
             "value": 1
+          },
+          {
+            "name": "Medium, 31 s back",
+            "value": 2
+          },
+          {
+            "name": "Smooth, 15 s back",
+            "value": 3
           }
         ]
       },

@@ -56,6 +56,14 @@ jobs:
           grep -n -m1 -A6 "^; Fitter Resource Utilization by Entity" "$rpt" | cut -c1-260 || true
           grep -E "^; +\|" "$rpt" | grep -E "rewind_ctrl:rewind +;|sdram_pocket:sdram +;|gba_top:gba +;|core_top:ic +;|save_state_controller:ss_ctrl +;|gba_savestates:igba_savestates +;|gba_memorymux:igba_memorymux +;|gba_cpu:igba_cpu +;|gba_gpu:igba_gpu +;|video_adapter:video_out +;|ff_audio_ola:ff_audio +;|altdpram:page_done" | cut -c1-260 || true
 
+      - name: Report worst setup endpoints
+        if: always()
+        run: |
+          rpt=build_output/reports/ap_core.sta.endpoints_setup.rpt
+          test -s "$rpt" || rpt=build_output/reports/ap_core.sta.paths_setup.rpt
+          test -s "$rpt" || exit 0
+          grep -E -m25 "^; *-?[0-9]+\.[0-9]+ +;" "$rpt" | cut -c1-300 || head -60 "$rpt" | cut -c1-300
+
       - name: Enforce resource budget
         run: |
           python3 scripts/check_quartus_resources.py \

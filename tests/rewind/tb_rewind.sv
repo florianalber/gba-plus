@@ -37,6 +37,8 @@ module tb_rewind;
     parameter int EW_WRITE_GAP  = 40;   // idle clocks between game EWRAM accesses
     parameter int ROM_READ_GAP  = 14;   // idle clocks between game ROM reads
     parameter int SEED          = 1;
+    parameter int RATE          = 1;     // rewind setting 1..3
+    parameter int FRAME_CLOCKS  = 50000; // clocks between frame_end pulses, 0 = display off
 
     localparam int NON_EWRAM_ENTRIES = (68 + 256 + 8192 + 256 + 24576 + 256) / 2;
     localparam int EWRAM_FIRST_ADDR  = 2 + 68 + 256;
@@ -98,6 +100,15 @@ module tb_rewind;
 
     // ---------------- rewind controller ----------------
     reg         enable = 0, button = 0;
+    reg         frame_end = 0;
+    integer     frame_cnt = 0;
+    always @(posedge clk) begin
+        frame_end <= 0;
+        if (FRAME_CLOCKS != 0) begin
+            frame_cnt <= frame_cnt + 1;
+            if (frame_cnt == FRAME_CLOCKS - 1) begin frame_cnt <= 0; frame_end <= 1; end
+        end
+    end
     wire        rw_save, rw_load, rewind_mode, owner;
     reg         ss_busy = 0, ss_req = 0, ss_rnw = 0;
     reg  [25:0] ss_addr = 0;
@@ -112,7 +123,7 @@ module tb_rewind;
     rewind_ctrl #(
         .SLOT_COUNT(6'd4), .CAPTURE_BITS(19), .STEP_BITS(20), .SHOW_BITS(20)
     ) dut (
-        .clk(clk), .reset(reset), .enable(enable), .button(button),
+        .clk(clk), .reset(reset), .rate(enable ? RATE[1:0] : 2'd0), .frame_end(frame_end), .button(button),
         .ctrl_idle(1'b1), .core_paused(1'b0),
         .rw_save(rw_save), .rw_load(rw_load), .rewind_mode(rewind_mode), .owner(owner),
         .ss_busy(ss_busy), .ss_req(ss_req), .ss_rnw(ss_rnw), .ss_addr(ss_addr),
