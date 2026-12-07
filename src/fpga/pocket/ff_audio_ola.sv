@@ -12,11 +12,22 @@
 //     the write pointer (the newest audio) and plays GRAIN samples.
 //   - At every grain boundary the old grain keeps playing for XFADE samples
 //     and is crossfaded linearly into the new one, which hides the jump.
+//   - The new grain is not simply taken at the newest audio: a crossfade
+//     between two unrelated phases partly cancels, which is heard as a
+//     buzz at the grain rate (measured on a Pocket: 18 % level dip every
+//     16 ms at 2x). Instead the start is searched over the newest SEARCH
+//     samples for the place whose preceding MATCH samples look most like
+//     the end of the old grain (WSOLA, sum of absolute differences on
+//     every 4th sample, both channels). The search starts LEAD output
+//     samples before the grain ends and shares the ring's read port with
+//     the output sequencer.
 //
-// Grain lengths: 1.5x 32 ms, 2x 16 ms, 3x 8.7 ms; crossfade 2.7 ms (3x: 1.3 ms).
-// Worst-case reader lag (3x) is DELAY + 2*GRAIN + 2*XFADE = 992 < 1024, so
-// the fading grain is never overwritten. The ring fits in 2 M10K blocks
-// (1024 x 20), the same as the MiSTer turbosound FIFO it replaces.
+// Grain lengths: 1.5x 21 ms, 2x 10.7 ms, 3x 5 ms; crossfade 2.7 ms (3x:
+// 1.3 ms); search range 6.7 ms. Worst-case reader lag behind the write
+// pointer is LEAD*speed + SEARCH + (speed-1)*(GRAIN+XFADE), at most 992 of
+// the 1024 entries (2x), so the fading grain is never overwritten. The ring
+// fits in 2 M10K blocks (1024 x 20), the same as the MiSTer turbosound FIFO
+// it replaces.
 //
 // Outside fast-forward (enable = 0) the input passes straight through. The
 // ring is written all the time so a grain is available as soon as
@@ -40,6 +51,9 @@ module ff_audio_ola (
     localparam int DELAY     = 32;     // grain start behind write pointer
     localparam int XFADE_LOG = 7;      // 128-sample crossfade
     localparam int XFADE     = 1 << XFADE_LOG;
+    localparam int SEARCH    = 320;    // candidate starts: newest SEARCH samples, step 2
+    localparam int MATCH     = 128;    // compared window before the splice, every 4th sample
+    localparam int LEAD      = 20;     // search starts LEAD output samples before grain end
 
     // Input sample period (clk cycles) and grain length (output samples)
     reg [11:0] in_div;
@@ -47,9 +61,9 @@ module ff_audio_ola (
     reg [10:0] grain_len;
     always @(*) begin
         case (speed)
-            2'd1:    begin in_div = 12'd1398; grain_len = 11'd1536; end // 1.5x, 32 ms
-            2'd3:    begin in_div = 12'd699;  grain_len = 11'd416;  end // 3x, 8.7 ms
-            default: begin in_div = 12'd1049; grain_len = 11'd768;  end // 2x, 16 ms
+            2'd1:    begin in_div = 12'd1398; grain_len = 11'd1024; end // 1.5x, 21 ms
+            2'd3:    begin in_div = 12'd699;  grain_len = 11'd240;  end // 3x, 5 ms
+            default: begin in_div = 12'd1049; grain_len = 11'd512;  end // 2x, 10.7 ms
         endcase
     end
 
@@ -87,6 +101,26 @@ module ff_audio_ola (
     reg                 running;           // a grain is playing
     reg signed [15:0]   new_l, new_r, old_l, old_r;
 
+    // ---- Splice search (runs while the output sequencer is idle) ----
+    // Template: the MATCH samples before the old grain's end. Candidate k:
+    // the MATCH samples before (newest - k). Six clocks per compared pair;
+    // every stage is registered so no path is longer than one adder.
+    reg                 s_busy  = 1'b0;
+    reg                 s_valid = 1'b0;    // best_ptr holds a finished search
+    reg [2:0]           s_step;
+    reg                 s_cmp = 1'b0;      // a candidate's sum is complete
+    reg [AW-1:0]        s_tmpl0;           // template window start
+    reg [AW-1:0]        s_cand0;           // current candidate window start
+    reg [4:0]           s_term;            // 0..MATCH/4-1
+    reg [8:0]           s_k;               // candidate offset
+    reg [19:0]          s_tq, s_cq;        // template / candidate sample
+    reg [10:0]          s_al, s_ar;        // |difference| per channel
+    reg [16:0]          s_acc, s_best;
+    reg [AW-1:0]        best_ptr;
+    wire signed [10:0]  s_dl = $signed(s_tq[19:10]) - $signed(s_cq[19:10]);
+    wire signed [10:0]  s_dr = $signed(s_tq[9:0])   - $signed(s_cq[9:0]);
+    wire [10:0]         grain_left = grain_len - 11'd1 - grain_pos;
+
     // Crossfade: old + (new - old) * xf_pos / XFADE  (xf_pos = 0..XFADE-1).
     // Pipelined over S_DIFF / S_MUL / S_OUT so each stage is one short path
     // at 100 MHz; there are ~2000 idle clocks between output samples.
@@ -105,22 +139,78 @@ module ff_audio_ola (
         end else if (!enable) begin
             state   <= S_IDLE;
             running <= 1'b0;
+            s_busy  <= 1'b0;
+            s_valid <= 1'b0;
+            s_cmp   <= 1'b0;
             out_l   <= in_l;
             out_r   <= in_r;
         end else begin
+            // Splice search micro-sequence. It only advances while the output
+            // sequencer is idle; an interrupted pair is simply read again.
+            if (s_cmp) begin
+                s_cmp <= 1'b0;
+                if (!s_valid || s_acc < s_best) begin
+                    s_best   <= s_acc;
+                    best_ptr <= s_cand0 + AW'(MATCH);
+                    s_valid  <= 1'b1;
+                end
+                s_acc   <= '0;
+                s_cand0 <= s_cand0 - AW'(2);
+                s_k     <= s_k + 9'd2;
+                if (s_k == 9'(SEARCH - 2)) s_busy <= 1'b0;
+            end
+            if (s_busy && !s_cmp) begin
+                if (state != S_IDLE || out_tick) begin
+                    s_step <= 3'd0;
+                end else begin
+                    s_step <= (s_step == 3'd5) ? 3'd0 : s_step + 3'd1;
+                    case (s_step)
+                        3'd0: rd_addr <= s_tmpl0 + {s_term, 2'b00};
+                        3'd1: rd_addr <= s_cand0 + {s_term, 2'b00};
+                        3'd2: s_tq    <= rd_q;
+                        3'd3: s_cq    <= rd_q;
+                        3'd4: begin
+                            s_al <= s_dl[10] ? -s_dl : s_dl;
+                            s_ar <= s_dr[10] ? -s_dr : s_dr;
+                        end
+                        3'd5: begin
+                            s_acc  <= s_acc + s_al + s_ar;
+                            s_term <= s_term + 5'd1;
+                            if (s_term == 5'(MATCH / 4 - 1)) s_cmp <= 1'b1;
+                        end
+                        default: ;
+                    endcase
+                end
+            end
             case (state)
                 S_IDLE: if (out_tick) begin
                     if (!running || grain_pos == grain_len - 11'd1) begin
-                        // Start a new grain at the newest audio. Fade out the
+                        // Start a new grain at the best match (or at the newest
+                        // audio for the first grain). Fade out the
                         // old one unless this is the first grain.
                         rd_old    <= rd_new;
                         xf_active <= running;
                         xf_pos    <= '0;
-                        rd_new    <= wr_ptr - AW'(DELAY);
+                        rd_new    <= (running && s_valid) ? best_ptr : wr_ptr - AW'(DELAY);
                         grain_pos <= '0;
                         running   <= 1'b1;
+                        s_busy    <= 1'b0;
+                        s_valid   <= 1'b0;
+                        s_cmp     <= 1'b0;
                     end else begin
                         grain_pos <= grain_pos + 1'b1;
+                        if (grain_left == 11'(LEAD)) begin
+                            // rd_new + grain_left is where the old grain will
+                            // be when the new one starts.
+                            s_tmpl0 <= rd_new + AW'(LEAD) - AW'(MATCH);
+                            s_cand0 <= wr_ptr - AW'(MATCH);
+                            s_k     <= '0;
+                            s_term  <= '0;
+                            s_acc   <= '0;
+                            s_step  <= 3'd0;
+                            s_valid <= 1'b0;
+                            s_busy  <= 1'b1;
+                        end
                     end
                     state <= S_RD_NEW;
                 end
