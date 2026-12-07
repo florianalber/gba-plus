@@ -118,7 +118,7 @@ def main() -> int:
     }
     experimental_result = checker.build_result(
         experimental_build,
-        {"device": "5CEBA4F23C8", "seed": 3},
+        {"device": "5CEBA4F23C8", "seed": checked_budget["seed"]},
         checked_budget,
     )
     assert experimental_result["passed"]
@@ -130,7 +130,7 @@ def main() -> int:
     at_baseline_build["usage"]["m10ks"]["used"] = 278
     at_baseline_result = checker.build_result(
         at_baseline_build,
-        {"device": "5CEBA4F23C8", "seed": 3},
+        {"device": "5CEBA4F23C8", "seed": checked_budget["seed"]},
         checked_budget,
     )
     assert checker.experimental_branch_acceptable(
@@ -140,7 +140,7 @@ def main() -> int:
     above_baseline_build["usage"]["alms"]["used"] = 17_901
     above_baseline_result = checker.build_result(
         above_baseline_build,
-        {"device": "5CEBA4F23C8", "seed": 3},
+        {"device": "5CEBA4F23C8", "seed": checked_budget["seed"]},
         checked_budget,
     )
     assert not checker.experimental_branch_acceptable(
@@ -335,6 +335,12 @@ def main() -> int:
         # optimization target only when it remains below the fielded baseline.
         budget_path.write_text(
             json.dumps(checked_budget, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        qsf.write_text(
+            "set_global_assignment -name DEVICE 5CEBA4F23C8\n"
+            f"set_global_assignment -name SEED {checked_budget['seed']}\n",
             encoding="utf-8",
             newline="\n",
         )
