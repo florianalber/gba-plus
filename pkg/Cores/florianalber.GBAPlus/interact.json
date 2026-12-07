@@ -135,7 +135,7 @@
         ]
       },
       {
-        "name": "Force Quirk (Dangerous)",
+        "name": "Force RTC (ROM Hacks)",
         "id": 30,
         "type": "list",
         "enabled": true,
