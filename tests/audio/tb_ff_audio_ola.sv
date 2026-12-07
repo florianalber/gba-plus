@@ -6,7 +6,10 @@
 //   - come back at 440 Hz (median zero-crossing period within 1 %; seams
 //     between grains shift single periods, so the median is used),
 //   - have no clicks (largest sample step <= 1.2 x that of a pure sine),
-//   - not collapse during crossfades (short-window peak >= 0.6 x amplitude).
+//   - not dip during crossfades: the splice search aligns the grains, so the
+//     short-window peak stays >= 0.9 x amplitude,
+//   - finish every splice search before its grain ends, and never read a ring
+//     entry that the writer has already lapped (reader lag < 1024).
 module tb_ff_audio_ola;
   parameter integer SPEED = 2;      // 1 = 1.5x, 2 = 2x, 3 = 3x
   localparam real   TONE  = 440.0;
@@ -51,6 +54,12 @@ module tb_ff_audio_ola;
           last_x = acc;
           crossings = crossings + 1;
         end
+        // ring safety: distance from each reader back to the writer. The lag
+        // moves by at most 2 per sample, so a wrap would pass through > 1000.
+        lag = (dut.wr_ptr - dut.rd_new) & 1023;
+        if (lag > max_lag) max_lag = lag;
+        lag = (dut.wr_ptr - dut.rd_old) & 1023;
+        if (dut.xf_active && lag > max_lag) max_lag = lag;
         // L = -R up to the 10-bit ring quantisation (two 10-bit steps)
         if (out_l + out_r > 128 || out_l + out_r < -128) errors = errors + 1;
         win_max = ((out_l < 0 ? -out_l : out_l) > win_max) ? (out_l < 0 ? -out_l : out_l) : win_max;
@@ -62,6 +71,13 @@ module tb_ff_audio_ola;
       end
       prev = out_l;
     end
+  end
+
+  integer max_lag = 0, lag = 0, late = 0;
+  always @(posedge clk) begin
+    // a search still running when its grain ends would splice unaligned
+    if (enable && dut.out_tick && dut.state == 0 && dut.running &&
+        dut.grain_pos == dut.grain_len - 1 && (dut.s_busy || !dut.s_valid)) late = late + 1;
   end
 
   real rate, sine_step;
@@ -78,10 +94,10 @@ module tb_ff_audio_ola;
     period = med / 4.0;
     rate = 48004.0 / period;
     sine_step = AMP * 2.0 * PI * TONE / 48004.0;
-    $display("speed %0.1fx: tone %0.1f Hz, max step %0d (sine %0.0f), envelope min %0.2f, errors %0d",
-             k, rate, max_step, sine_step, env_min / AMP, errors);
+    $display("speed %0.1fx: tone %0.1f Hz, max step %0d (sine %0.0f), envelope min %0.2f, max lag %0d, late searches %0d, errors %0d",
+             k, rate, max_step, sine_step, env_min / AMP, max_lag, late, errors);
     if (errors != 0 || rate < 0.99 * TONE || rate > 1.01 * TONE ||
-        max_step > 1.2 * sine_step || env_min < 0.6 * AMP)
+        max_step > 1.2 * sine_step || env_min < 0.9 * AMP || max_lag > 1000 || late != 0)
       $fatal(1, "ff_audio_ola FAILED");
     $display("PASS");
     $finish;
