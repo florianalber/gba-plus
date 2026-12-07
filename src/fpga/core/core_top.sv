@@ -1670,6 +1670,8 @@ reg ff_video_stable = 1'b1; // 0 = Classic FF, 1 = wait for complete rendered li
 reg [1:0] ff_speed = 2'd2;  // 0 = Unlimited, 1 = 1.5x, 2 = 2x, 3 = 3x
 reg [1:0] rewind_rate = 2'd3; // 0 = Off, 1/2/3 = snapshot every 1 / 0.5 / 0.25 s (X button, only while Button Turbo is Disabled)
 
+reg [1:0] ff_sound = 2'd0;    // 0 = Normal pitch (overlap-add), 1 = Fast (plays as is, higher), 2 = Off
+
 reg [13:0] reset_counter = 0;
 wire       core_reset = (reset_counter != 0);
 
@@ -1686,6 +1688,7 @@ always @(posedge clk_74a) begin
         32'h8C: ff_video_stable <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
         32'h94: rewind_rate    <= bridge_wr_data[1:0];
+        32'h98: ff_sound       <= bridge_wr_data[1:0];
         endcase
     end
 end
@@ -1704,6 +1707,9 @@ synch_3 ff_video_stable_sync(ff_video_stable, ff_video_stable_s, clk_sys);
 
 wire [1:0] ff_speed_s;
 synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
+
+wire [1:0] ff_sound_s;
+synch_3 #(.WIDTH(2)) ff_sound_sync(ff_sound, ff_sound_s, clk_sys);
 
 wire [1:0] rewind_rate_s;
 synch_3 #(.WIDTH(2)) rewind_rate_sync(rewind_rate, rewind_rate_s, clk_sys);
@@ -1841,9 +1847,12 @@ wire fast_forward = (ff_mode_s == 2'd2) ? 1'b0 :            // Disabled
 // frame rate differs from the output and steering would just chase it.
 assign video_lock_en = ~fast_forward;
 
-// Fast-forward audio: throttled speeds keep normal pitch via granular
-// overlap-add; unlimited fast-forward stays muted as before.
-wire ff_audio_enable = fast_forward && (ff_speed_s != 2'd0);
+// Fast-forward audio at throttled speeds, per the "Fast Forward Sound"
+// setting: Normal pitch = granular overlap-add, Fast = the sped-up sound
+// engine output as is (higher pitch, no splices), Off = muted. Unlimited
+// fast-forward stays muted as before.
+wire ff_audio_muted  = fast_forward && (ff_speed_s == 2'd0 || ff_sound_s[1]);
+wire ff_audio_enable = fast_forward && (ff_speed_s != 2'd0) && (ff_sound_s == 2'd0);
 wire signed [15:0] ff_ola_l, ff_ola_r;
 
 ff_audio_ola ff_audio (
@@ -1857,8 +1866,8 @@ ff_audio_ola ff_audio (
     .out_r  ( ff_ola_r )
 );
 
-assign ff_audio_l = ((fast_forward && !ff_audio_enable) || rewind_active) ? 16'h0 : ff_ola_l;
-assign ff_audio_r = ((fast_forward && !ff_audio_enable) || rewind_active) ? 16'h0 : ff_ola_r;
+assign ff_audio_l = (ff_audio_muted || rewind_active) ? 16'h0 : ff_ola_l;
+assign ff_audio_r = (ff_audio_muted || rewind_active) ? 16'h0 : ff_ola_r;
 
 
 // ============================================================
