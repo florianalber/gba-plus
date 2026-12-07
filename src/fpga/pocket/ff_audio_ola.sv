@@ -53,7 +53,7 @@ module ff_audio_ola (
     localparam int XFADE     = 1 << XFADE_LOG;
     localparam int SEARCH    = 320;    // candidate starts: newest SEARCH samples, step 2
     localparam int MATCH     = 128;    // compared window before the splice, every 4th sample
-    localparam int LEAD      = 16;     // search starts LEAD output samples before grain end
+    localparam int LEAD      = 20;     // search starts LEAD output samples before grain end
 
     // Input sample period (clk cycles) and grain length (output samples)
     reg [11:0] in_div;
@@ -103,22 +103,22 @@ module ff_audio_ola (
 
     // ---- Splice search (runs while the output sequencer is idle) ----
     // Template: the MATCH samples before the old grain's end. Candidate k:
-    // the MATCH samples before (s_base - k). Four clocks per compared pair.
+    // the MATCH samples before (newest - k). Six clocks per compared pair;
+    // every stage is registered so no path is longer than one adder.
     reg                 s_busy  = 1'b0;
     reg                 s_valid = 1'b0;    // best_ptr holds a finished search
-    reg [1:0]           s_step;
+    reg [2:0]           s_step;
+    reg                 s_cmp = 1'b0;      // a candidate's sum is complete
     reg [AW-1:0]        s_tmpl0;           // template window start
     reg [AW-1:0]        s_cand0;           // current candidate window start
     reg [4:0]           s_term;            // 0..MATCH/4-1
     reg [8:0]           s_k;               // candidate offset
-    reg [19:0]          s_tq;              // template sample
+    reg [19:0]          s_tq, s_cq;        // template / candidate sample
+    reg [10:0]          s_al, s_ar;        // |difference| per channel
     reg [16:0]          s_acc, s_best;
     reg [AW-1:0]        best_ptr;
-    wire signed [10:0]  s_dl = $signed(s_tq[19:10]) - $signed(rd_q[19:10]);
-    wire signed [10:0]  s_dr = $signed(s_tq[9:0])   - $signed(rd_q[9:0]);
-    wire [10:0]         s_al = s_dl[10] ? -s_dl : s_dl;
-    wire [10:0]         s_ar = s_dr[10] ? -s_dr : s_dr;
-    wire [16:0]         s_sum = s_acc + s_al + s_ar;
+    wire signed [10:0]  s_dl = $signed(s_tq[19:10]) - $signed(s_cq[19:10]);
+    wire signed [10:0]  s_dr = $signed(s_tq[9:0])   - $signed(s_cq[9:0]);
     wire [10:0]         grain_left = grain_len - 11'd1 - grain_pos;
 
     // Crossfade: old + (new - old) * xf_pos / XFADE  (xf_pos = 0..XFADE-1).
@@ -141,40 +141,47 @@ module ff_audio_ola (
             running <= 1'b0;
             s_busy  <= 1'b0;
             s_valid <= 1'b0;
+            s_cmp   <= 1'b0;
             out_l   <= in_l;
             out_r   <= in_r;
         end else begin
             // Splice search micro-sequence. It only advances while the output
             // sequencer is idle; an interrupted pair is simply read again.
-            if (s_busy) begin
+            if (s_cmp) begin
+                s_cmp <= 1'b0;
+                if (!s_valid || s_acc < s_best) begin
+                    s_best   <= s_acc;
+                    best_ptr <= s_cand0 + AW'(MATCH);
+                    s_valid  <= 1'b1;
+                end
+                s_acc   <= '0;
+                s_cand0 <= s_cand0 - AW'(2);
+                s_k     <= s_k + 9'd2;
+                if (s_k == 9'(SEARCH - 2)) s_busy <= 1'b0;
+            end
+            if (s_busy && !s_cmp) begin
                 if (state != S_IDLE || out_tick) begin
-                    s_step <= 2'd0;
+                    s_step <= 3'd0;
                 end else begin
-                    s_step <= s_step + 2'd1;
+                    s_step <= (s_step == 3'd5) ? 3'd0 : s_step + 3'd1;
                     case (s_step)
-                        2'd0: rd_addr <= s_tmpl0 + {s_term, 2'b00};
-                        2'd1: rd_addr <= s_cand0 + {s_term, 2'b00};
-                        2'd2: s_tq    <= rd_q;
-                        2'd3: begin
-                            s_term <= s_term + 5'd1;
-                            if (s_term == 5'(MATCH / 4 - 1)) begin
-                                if (!s_valid || s_sum < s_best) begin
-                                    s_best   <= s_sum;
-                                    best_ptr <= s_cand0 + AW'(MATCH);
-                                    s_valid  <= 1'b1;
-                                end
-                                s_acc   <= '0;
-                                s_cand0 <= s_cand0 - AW'(2);
-                                s_k     <= s_k + 9'd2;
-                                if (s_k == 9'(SEARCH - 2)) s_busy <= 1'b0;
-                            end else begin
-                                s_acc <= s_sum;
-                            end
+                        3'd0: rd_addr <= s_tmpl0 + {s_term, 2'b00};
+                        3'd1: rd_addr <= s_cand0 + {s_term, 2'b00};
+                        3'd2: s_tq    <= rd_q;
+                        3'd3: s_cq    <= rd_q;
+                        3'd4: begin
+                            s_al <= s_dl[10] ? -s_dl : s_dl;
+                            s_ar <= s_dr[10] ? -s_dr : s_dr;
                         end
+                        3'd5: begin
+                            s_acc  <= s_acc + s_al + s_ar;
+                            s_term <= s_term + 5'd1;
+                            if (s_term == 5'(MATCH / 4 - 1)) s_cmp <= 1'b1;
+                        end
+                        default: ;
                     endcase
                 end
             end
-
             case (state)
                 S_IDLE: if (out_tick) begin
                     if (!running || grain_pos == grain_len - 11'd1) begin
@@ -189,6 +196,7 @@ module ff_audio_ola (
                         running   <= 1'b1;
                         s_busy    <= 1'b0;
                         s_valid   <= 1'b0;
+                        s_cmp     <= 1'b0;
                     end else begin
                         grain_pos <= grain_pos + 1'b1;
                         if (grain_left == 11'(LEAD)) begin
@@ -199,7 +207,7 @@ module ff_audio_ola (
                             s_k     <= '0;
                             s_term  <= '0;
                             s_acc   <= '0;
-                            s_step  <= 2'd0;
+                            s_step  <= 3'd0;
                             s_valid <= 1'b0;
                             s_busy  <= 1'b1;
                         end
