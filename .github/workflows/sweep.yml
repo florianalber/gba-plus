@@ -55,6 +55,8 @@ jobs:
               src/fpga/build/output_files/ap_core.sta.summary \
               build_output/reports/ap_core.sta.clock_summary.rpt || true
             grep -E 'Experiment:|elapsed time is|Elapsed time:|Critical Warning' build_output/quartus-build.log || true
+            echo "--- SDRAM margins ---"
+            cat build_output/reports/ap_core.sta.sdram_margins.rpt || true
             echo "--- worst setup endpoints ---"
             grep -E '^; +-?[0-9]+\.[0-9]+ +;' build_output/reports/ap_core.sta.endpoints_setup.rpt | head -n 70 | cut -d';' -f2-4 | sed 's/core_top:ic|gba_top:gba|//g' | tr -s ' ' | cut -c1-230 || true
             echo '```'
@@ -66,3 +68,13 @@ jobs:
           awk '/; Fitter Resource Utilization by Entity/{p=1} p&&/^\+-/{n++} p{print} n>=4{exit}' \
             src/fpga/build/output_files/ap_core.fit.rpt | cut -c1-140 | awk 'length($0)>0' | \
             awk -F';' 'NR<6 || $2 ~ /^ {1,13}\|/' || true
+
+      - name: SDRAM path detail
+        if: always()
+        run: |
+          for f in sdram_read sdram_write sdram_read_hold_fast; do
+            echo "=== $f ==="
+            awk '/^; Path #2:/{exit} {print}' build_output/reports/ap_core.sta.$f.rpt | cut -c1-200 | head -n 120 || true
+          done
+          echo "=== ignored assignments ==="
+          awk '/^; Ignored Assignments/{p=1} p{print} p&&/^$/{exit}' src/fpga/build/output_files/ap_core.fit.rpt | cut -c1-220 | head -n 60 || true

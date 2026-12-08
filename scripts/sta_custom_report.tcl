@@ -161,6 +161,39 @@ foreach f [list \
     }
 }
 
+# SDRAM interface margins at every analysed corner. The read path is the
+# tightest path of the design and its slack depends on the dram_clk phase, not
+# on placement, so it is tracked on its own instead of hiding in the summary.
+post_message "Generating SDRAM margin table..."
+if {[catch {
+    set out_sdram_margins "$report_dir/ap_core.sta.sdram_margins.rpt"
+    set out_sdram_rd_hold "$report_dir/ap_core.sta.sdram_read_hold_fast.rpt"
+    set margins_fh [open $out_sdram_margins w]
+    puts $margins_fh "corner check worst_slack_ns"
+    foreach corner [get_available_operating_conditions] {
+        set_operating_conditions $corner
+        update_timing_netlist
+        foreach {label kind direction} {
+            read_setup  -setup -from_clock
+            read_hold   -hold  -from_clock
+            write_setup -setup -to_clock
+            write_hold  -hold  -to_clock
+        } {
+            set result [report_timing $kind $direction sdram_clk -npaths 1 -detail summary]
+            puts $margins_fh "$corner $label [lindex $result 1]"
+        }
+        if {[string match -nocase "*fast*0c" $corner]} {
+            report_timing -hold -from_clock sdram_clk -npaths 2 -detail full_path \
+                -file $out_sdram_rd_hold
+        }
+    }
+    close $margins_fh
+    set_operating_conditions 8_slow_1100mv_85c
+    update_timing_netlist
+} sdram_margin_error]} {
+    post_message -type warning "SDRAM margin table failed: $sdram_margin_error"
+}
+
 # Cleanup
 delete_timing_netlist
 project_close
