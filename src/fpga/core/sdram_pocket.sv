@@ -158,6 +158,11 @@ localparam [3:0] RFSH_WAIT_CYCLES = 4'd8;
 reg  [3:0] state = STATE_STARTUP;
 reg [13:0] refresh_count = STARTUP_REFRESH_MAX - STARTUP_CYCLES;
 reg  [3:0] rfsh_wait = 0;
+// Registered refresh thresholds. One clock of staleness is irrelevant for a
+// counter that takes 780 clocks per refresh, and it keeps the 14-bit compare
+// out of the path into the SDRAM address/command output registers.
+reg        refresh_due     = 0;   // refresh_count > CYCLES_PER_REFRESH
+reg        refresh_overdue = 0;   // refresh_count > 2 * CYCLES_PER_REFRESH
 
 assign sdram_ready = (state != STATE_STARTUP);
 assign ch3_dout    = {rd_data_second, rd_data};
@@ -213,6 +218,8 @@ always @(posedge clk) begin
     ch3_ready  <= 0;
 
     refresh_count <= refresh_count + 1'd1;
+    refresh_due     <= (refresh_count > CYCLES_PER_REFRESH);
+    refresh_overdue <= (refresh_count > (CYCLES_PER_REFRESH << 1));
 
     data_ready_delay <= data_ready_delay >> 1;
 
@@ -370,7 +377,7 @@ always @(posedge clk) begin
         // Idle — Service pending requests or refresh
         // --------------------------------------------------------
         STATE_IDLE: begin
-            if (refresh_count > (CYCLES_PER_REFRESH << 1)) begin
+            if (refresh_overdue) begin
                 state <= STATE_IDLE_1;
             end else if (req_pending) begin
                 command <= CMD_ACTIVE;
@@ -480,7 +487,7 @@ always @(posedge clk) begin
 
         STATE_IDLE_1: begin
             state <= STATE_IDLE;
-            if (refresh_count > CYCLES_PER_REFRESH) begin
+            if (refresh_due) begin
                 state <= STATE_RFSH;
             end
         end
