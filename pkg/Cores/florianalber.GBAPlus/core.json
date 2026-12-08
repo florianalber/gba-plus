@@ -6,7 +6,7 @@
         "gba"
       ],
       "shortname": "GBAPlus",
-      "description": "GBA Plus: K3V GBA fork with 2x fast-forward",
+      "description": "GBA Plus: K3V GBA fork with rewind and 2x fast forward",
       "author": "florianalber",
       "url": "https://github.com/florianalber/k3v-gba",
       "version": "0.1.5",

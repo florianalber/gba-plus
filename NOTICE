@@ -13,7 +13,11 @@ Source lineage retained for copyright and license compliance:
   tag v0.6.2, commit b08568fa60ff6f5f918cca5763f5b1923ed2d3db
 - GBA Plus (florianalber) fork of K3V GBA v0.1.5:
   https://github.com/K3v-68/k3v-gba
-  Changes: throttled fast-forward speed setting and renamed core identity.
+  Changes: renamed core identity, throttled fast-forward speed, rewind,
+  phase-locked video raster, save protection across host reset, SDRAM
+  timing, link-port and fast-forward audio removal. See CHANGELOG.md.
+- EWRAM byte-enable, GPIO read-enable and color correction changes follow
+  later releases of the same Pocket port (v0.7.1 and v1.1.0).
 - K3V GBA RTC, save-path, PSRAM, validation, packaging, artwork, and build
   changes begin with release v0.1.0.
 
