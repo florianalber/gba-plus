@@ -124,6 +124,8 @@ def main() -> int:
         [
             python,
             "tests/video/run.py",
+            "--ghdl",
+            ghdl,
             "--iverilog",
             iverilog,
             "--vvp",

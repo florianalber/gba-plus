@@ -33,9 +33,12 @@ module video_adapter (
 
     // GBA GPU framebuffer write interface (clk_sys domain)
     input  wire [15:0] pixel_addr,    // 0-38399 (linear: row*240 + col)
-    input  wire [17:0] pixel_data,    // {R[5:0], G[5:0], B[5:0]}
+    input  wire [14:0] pixel_data,    // raw 15-bit GBA color {R[4:0], G[4:0], B[4:0]} as the GPU emits it
     input  wire        pixel_we,
     input  wire        lock_enable,   // clk_sys domain: 1 = steer raster to GPU (off during fast-forward)
+
+    // Color correction mode (clk_vid domain): 0 = off, 1..4 = modes
+    input  wire [2:0]  shade_mode,
 
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
@@ -72,10 +75,13 @@ module video_adapter (
     localparam int unsigned AHEAD_WRAP_MAX = LOCK_LINE + V_TOTAL / 2 - V_TOTAL;  // 110
 
     // === Framebuffer (dual-clock BRAM) ===
-    // 38,400 x 18-bit ~ 86 KB ~ 30 M10K blocks
+    // 38,400 x 15-bit raw GBA color. Color correction is applied after the
+    // read (gba_gpu_colorshade below), so only 15 bits are stored and a
+    // change of the color setting shows on the very next raster frame.
+    // max_depth = 2048 makes Quartus slice the RAM as 2048x5 M10K blocks.
     // Port A (clk_sys): GPU writes at arbitrary addresses
     // Port B (clk_vid): Raster scan reads linearly
-    reg [17:0] framebuffer [0:FB_PIXELS - 1];
+    (* max_depth = 2048 *) reg [14:0] framebuffer [0:FB_PIXELS - 1];
 
     // Port A: GPU write (clk_sys domain)
     always @(posedge clk_sys) begin
@@ -165,33 +171,63 @@ module video_adapter (
     // === Port B: Framebuffer Read (clk_vid domain) ===
     wire [15:0] read_addr = v_count * H_ACTIVE + h_count;
 
-    reg [17:0] pixel_read;
+    reg [14:0] pixel_read;
     always @(posedge clk_vid) begin
         if (active)
             pixel_read <= framebuffer[read_addr];
     end
 
+    // === Color correction (clk_vid domain) ===
+    // Free-running pipeline with a fixed latency of SHADE_LAT clocks. In
+    // mode 0 it passes the raw color through, expanded to 6 bits/channel.
+    // It sits behind the framebuffer, so the GPU, save states and rewind
+    // never see it.
+    localparam int unsigned SHADE_LAT = 6;  // even, keeps the vid_ce phase
+
+    wire [17:0] pixel_shaded;
+
+    gba_gpu_colorshade colorshade (
+        .clk100         ( clk_vid ),
+        .shade_mode     ( shade_mode ),
+        .pixel_in_x     ( 0 ),
+        .pixel_in_2x    ( 0 ),
+        .pixel_in_y     ( 0 ),
+        .pixel_in_addr  ( 0 ),
+        .pixel_in_data  ( pixel_read ),
+        .pixel_in_we    ( 1'b0 ),
+        .pixel_out_x    ( ),
+        .pixel_out_2x   ( ),
+        .pixel_out_y    ( ),
+        .pixel_out_addr ( ),
+        .pixel_out_data ( pixel_shaded ),
+        .pixel_out_we   ( )
+    );
+
     // === Color Expansion: 6-bit -> 8-bit ===
     // Replicate top 2 bits into bottom 2 for full [0..255] range
-    wire [7:0] r8 = {pixel_read[17:12], pixel_read[17:16]};
-    wire [7:0] g8 = {pixel_read[11:6],  pixel_read[11:10]};
-    wire [7:0] b8 = {pixel_read[5:0],   pixel_read[5:4]};
+    wire [7:0] r8 = {pixel_shaded[17:12], pixel_shaded[17:16]};
+    wire [7:0] g8 = {pixel_shaded[11:6],  pixel_shaded[11:10]};
+    wire [7:0] b8 = {pixel_shaded[5:0],   pixel_shaded[5:4]};
 
     // === Output Pipeline (2-stage, clk_vid domain) ===
 
-    reg active_d1;
-    reg [1:0] hs_pipe;
-    reg [1:0] vs_pipe;
+    // Enable and sync are delayed by SHADE_LAT extra clocks so they stay
+    // aligned with the color-corrected pixel data.
+    reg [SHADE_LAT:0]   active_pipe;
+    reg [SHADE_LAT+1:0] hs_pipe;
+    reg [SHADE_LAT+1:0] vs_pipe;
+
+    wire active_d1 = active_pipe[SHADE_LAT];
 
     always @(posedge clk_vid) begin
         if (reset) begin
-            active_d1 <= 0;
-            hs_pipe   <= 2'b00;
-            vs_pipe   <= 2'b00;
+            active_pipe <= '0;
+            hs_pipe     <= '0;
+            vs_pipe     <= '0;
         end else begin
-            active_d1 <= active;
-            hs_pipe   <= {hs_pipe[0], hs_region};
-            vs_pipe   <= {vs_pipe[0], vs_region};
+            active_pipe <= {active_pipe[SHADE_LAT-1:0], active};
+            hs_pipe     <= {hs_pipe[SHADE_LAT:0], hs_region};
+            vs_pipe     <= {vs_pipe[SHADE_LAT:0], vs_region};
         end
     end
 
@@ -206,8 +242,8 @@ module video_adapter (
         end else begin
             video_rgb  <= active_d1 ? {r8, g8, b8} : 24'd0;
             video_de   <= active_d1;
-            video_hs   <= hs_pipe[0] & ~hs_pipe[1];
-            video_vs   <= vs_pipe[0] & ~vs_pipe[1];
+            video_hs   <= hs_pipe[SHADE_LAT] & ~hs_pipe[SHADE_LAT+1];
+            video_vs   <= vs_pipe[SHADE_LAT] & ~vs_pipe[SHADE_LAT+1];
             video_skip <= ~vid_ce;
         end
     end
