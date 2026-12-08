@@ -210,8 +210,14 @@ set_false_path -to [get_ports { \
 # less than tAC (6 ns) — data is NOT valid yet. It is captured on the
 # 2nd sys_clk edge (~13 ns after sdram_clk). Multicycle setup of 2
 # gives the fitter this relaxed timing window.
+#
+# No hold multicycle: a burst puts a new word on DQ every clock, so the word
+# launched one sdram_clk period later must not reach dq_reg before the edge
+# that captures this one. That is the default hold relation for a setup
+# multicycle of 2. (A hold multicycle of 1 was set here before; it moved the
+# check a full period earlier and reported about 11 ns of hold slack where
+# the real margin is 1.3 to 1.5 ns.)
 set_multicycle_path -setup -from [get_clocks {sdram_clk}] -to $clk_sys_clock 2
-set_multicycle_path -hold -from [get_clocks {sdram_clk}] -to $clk_sys_clock 1
 
 # Savestate internal bus pipeline:
 # The address fan-out from gba_savestates to hundreds of eProcReg_gba
