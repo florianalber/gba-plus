@@ -1689,6 +1689,7 @@ reg [1:0] turbo_mode = 0; // 0 = Disabled, 1 = Turbo A, 2 = Turbo B
 reg ff_video_stable = 1'b1; // 0 = Classic FF, 1 = wait for complete rendered lines
 reg [1:0] ff_speed = 2'd2;  // 0 = Unlimited, 1 = 1.5x, 2 = 2x, 3 = 3x
 reg [1:0] rewind_rate = 2'd3; // 0 = Off, 1/2/3 = snapshot every 1 / 0.5 / 0.25 s (X button, only while Button Turbo is Disabled)
+reg [2:0] color_mode = 3'd0;  // 0 = Off, 1 = GBA 2.2, 2 = GBA 1.6, 3 = NDS 1.6, 4 = VBA 1.4
 
 
 reg [13:0] reset_counter = 0;
@@ -1707,6 +1708,7 @@ always @(posedge clk_74a) begin
         32'h8C: ff_video_stable <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
         32'h94: rewind_rate    <= bridge_wr_data[1:0];
+        32'h98: color_mode     <= (bridge_wr_data <= 32'd4) ? bridge_wr_data[2:0] : 3'd0;
         endcase
     end
 end
@@ -1729,6 +1731,10 @@ synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
 wire [1:0] rewind_rate_s;
 synch_3 #(.WIDTH(2)) rewind_rate_sync(rewind_rate, rewind_rate_s, clk_sys);
 
+// Color correction runs in the video clock domain (see video_adapter.sv)
+wire [2:0] color_mode_vid;
+synch_3 #(.WIDTH(3)) color_mode_vid_sync(color_mode, color_mode_vid, clk_vid);
+
 // ============================================================
 // Section 4: Video Output — framebuffer + raster scan
 // ============================================================
@@ -1739,7 +1745,7 @@ assign video_rgb_clock_90 = clk_vid_90;
 
 // Pixel interface — driven by gba_top
 wire [15:0] pixel_out_addr;
-wire [17:0] pixel_out_data;
+wire [14:0] pixel_out_data;
 wire        pixel_out_we;
 wire        video_lock_en;   // raster phase lock, off during fast-forward (assigned in Section 6)
 
@@ -1752,6 +1758,7 @@ video_adapter video_out (
     .pixel_data ( pixel_out_data ),
     .pixel_we   ( pixel_out_we ),
     .lock_enable( video_lock_en ),
+    .shade_mode ( color_mode_vid ),
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),

@@ -44,6 +44,10 @@ the relevant engine-level differences.
 - Rewind on X (hold): a snapshot every 0.25, 0.5 or 1 s (15, 31 or 62 s back); off while Button Turbo uses X
 - Button turbo on X
 - Display filters and high-quality audio
+- Color correction (GBA 2.2, GBA 1.6, NDS 1.6, VBA 1.4): tones the raw, oversaturated
+  GBA colors down towards the original screen. Works with every display mode and on the
+  Dock. Leave it off when you use Pocket's "Original GBA LCD" display modes, which
+  already correct the colors.
 
 The link port is not implemented: the core always reports no cable attached
 (no link cable, GameCube link, wireless adapter or Single-Pak download).
