@@ -1104,28 +1104,10 @@ wire [63:0] sdram_ch3_din;
 wire [63:0] sdram_ch3_dout;
 wire        sdram_ch3_ready;
 
-`ifdef K3V_SDRAM_SCAN
-// Diagnostic build: the SDRAM phase scan owns channel 3 and the framebuffer,
-// the GBA core stays in reset (see sdram_scan.sv).
-wire        scan_sdram_reset;
-wire        scan_step_req, scan_step_ack, scan_step_timeout;
-wire        scan_phase_en, scan_phase_done;
-wire        scan_ch3_rd, scan_ch3_wr;
-wire [24:0] scan_ch3_addr;
-wire [63:0] scan_ch3_din;
-wire [15:0] scan_pixel_addr;
-wire [17:0] scan_pixel_data;
-wire        scan_pixel_we;
-`endif
-
 sdram_pocket sdram (
     .clk            ( clk_sys ),
     .clk_sdram      ( clk_sys_90 ),
-`ifdef K3V_SDRAM_SCAN
-    .reset          ( ~pll_core_locked | scan_sdram_reset ),
-`else
     .reset          ( ~pll_core_locked ),
-`endif
 
     // Ch1: Read interface — registered mux between ROM and save state staging
     .rd_req         ( sdram_rd_req_mux ),
@@ -1149,17 +1131,10 @@ sdram_pocket sdram (
     .ch2_ready      ( sdram_ch2_ready ),
 
     // Ch3: rewind snapshots
-`ifdef K3V_SDRAM_SCAN
-    .ch3_rd         ( scan_ch3_rd ),
-    .ch3_wr         ( scan_ch3_wr ),
-    .ch3_addr       ( scan_ch3_addr ),
-    .ch3_din        ( scan_ch3_din ),
-`else
     .ch3_rd         ( sdram_ch3_rd ),
     .ch3_wr         ( sdram_ch3_wr ),
     .ch3_addr       ( sdram_ch3_addr ),
     .ch3_din        ( sdram_ch3_din ),
-`endif
     .ch3_dout       ( sdram_ch3_dout ),
     .ch3_ready      ( sdram_ch3_ready ),
 
@@ -1386,11 +1361,7 @@ reset_drain_gate reset_drain (
 wire reset_gba = ~pll_core_locked | ~dataslot_allcomplete_s |
                  ((~reset_n_s | core_reset_s) & reset_drain_quiesced) |
                  ~save_mem_ready |
-                 (rtc_required_sys & ~rtc_init_done)
-`ifdef K3V_SDRAM_SCAN
-                 | 1'b1      // diagnostic build: the GBA never runs
-`endif
-                 ;
+                 (rtc_required_sys & ~rtc_init_done);
 
 // ---- BIOS Loading via shared APF ingress → gba_top internal BRAM ----
 // BIOS (16 KB) loads from data slot 4 at address 0x3xxxxxxx
@@ -1449,46 +1420,7 @@ mf_pllbase mp1 (
     .outclk_2   ( clk_vid ),
     .outclk_3   ( clk_vid_90 ),
     .locked     ( pll_core_locked )
-`ifdef K3V_SDRAM_SCAN
-    ,
-    .scanclk    ( clk_74a ),
-    .phase_en   ( scan_phase_en ),
-    .updn       ( 1'b1 ),          // positive phase shift
-    .cntsel     ( 5'd1 ),          // C1 = dram_clk
-    .phase_done ( scan_phase_done )
-`endif
 );
-
-`ifdef K3V_SDRAM_SCAN
-pll_phase_stepper scan_stepper (
-    .scanclk    ( clk_74a ),
-    .req_toggle ( scan_step_req ),
-    .ack_toggle ( scan_step_ack ),
-    .timeout    ( scan_step_timeout ),
-    .phase_en   ( scan_phase_en ),
-    .phase_done ( scan_phase_done )
-);
-
-sdram_scan scan (
-    .clk          ( clk_sys ),
-    .reset        ( ~pll_core_locked ),
-    .start        ( dataslot_allcomplete_s ),
-    .step_req     ( scan_step_req ),
-    .step_ack     ( scan_step_ack ),
-    .step_timeout ( scan_step_timeout ),
-    .sdram_reset  ( scan_sdram_reset ),
-    .sdram_ready  ( sdram_ready ),
-    .ch3_rd       ( scan_ch3_rd ),
-    .ch3_wr       ( scan_ch3_wr ),
-    .ch3_addr     ( scan_ch3_addr ),
-    .ch3_din      ( scan_ch3_din ),
-    .ch3_dout     ( sdram_ch3_dout ),
-    .ch3_ready    ( sdram_ch3_ready ),
-    .pixel_addr   ( scan_pixel_addr ),
-    .pixel_data   ( scan_pixel_data ),
-    .pixel_we     ( scan_pixel_we )
-);
-`endif
 
 
 // ============================================================
@@ -1816,17 +1748,10 @@ video_adapter video_out (
     .clk_vid    ( clk_vid ),
     .reset      ( ~pll_core_locked ),
 
-`ifdef K3V_SDRAM_SCAN
-    .pixel_addr ( scan_pixel_addr ),
-    .pixel_data ( scan_pixel_data ),
-    .pixel_we   ( scan_pixel_we ),
-    .lock_enable( 1'b0 ),
-`else
     .pixel_addr ( pixel_out_addr ),
     .pixel_data ( pixel_out_data ),
     .pixel_we   ( pixel_out_we ),
     .lock_enable( video_lock_en ),
-`endif
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),

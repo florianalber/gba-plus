@@ -21,13 +21,9 @@
 # Generated clock on SDRAM CLK output pin
 # IMPORTANT: This must be defined BEFORE set_clock_groups below,
 # so the fitter knows about sdram_clk during timing-driven optimization.
-# The diagnostic phase scan build (K3V_SDRAM_SCAN) uses the Cyclone V PLL
-# primitive directly, which names its output counters differently.
-set k3v_sdram_clk_src [get_pins -nowarn {ic|mp1|mf_pllbase_inst|sys_pll_i|general[1].gpll~PLL_OUTPUT_COUNTER|divclk}]
-if {[get_collection_size $k3v_sdram_clk_src] == 0} {
-  set k3v_sdram_clk_src [get_pins {ic|mp1|mf_pllbase_inst|sys_pll_i|cyclonev_pll|counter[1].output_counter|divclk}]
-}
-create_generated_clock -name sdram_clk -source $k3v_sdram_clk_src [get_ports {dram_clk}]
+create_generated_clock -name sdram_clk \
+  -source [get_pins {ic|mp1|mf_pllbase_inst|sys_pll_i|general[1].gpll~PLL_OUTPUT_COUNTER|divclk}] \
+  [get_ports {dram_clk}]
 
 # Clock groups: sys_pll outputs 0 and 1 are phase-related (same VCO),
 # so they belong in the SAME group. Output 1 (clk_sys_90, ~248° phase)
@@ -48,8 +44,7 @@ create_generated_clock -name sdram_clk -source $k3v_sdram_clk_src [get_ports {dr
 proc k3v_pll_clock {pll index} {
   foreach name [list \
       "${pll}|general\[${index}\].gpll~PLL_OUTPUT_COUNTER|divclk" \
-      "${pll}|outclk_wire\[${index}\]" \
-      "${pll}|cyclonev_pll|counter\[${index}\].output_counter|divclk"] {
+      "${pll}|outclk_wire\[${index}\]"] {
     if {[get_collection_size [get_clocks -nowarn $name]] > 0} {
       return $name
     }

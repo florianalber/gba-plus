@@ -14,14 +14,6 @@ module mf_pllbase (
 		output wire  outclk_3, // outclk3.clk
 		output wire  outclk_4, // outclk4.clk
 		output wire  locked    //  locked.export
-`ifdef K3V_SDRAM_SCAN
-		,
-		input  wire       scanclk,
-		input  wire       phase_en,
-		input  wire       updn,
-		input  wire [4:0] cntsel,
-		output wire       phase_done
-`endif
 	);
 
 	mf_pllbase_0002 mf_pllbase_inst (
@@ -33,14 +25,6 @@ module mf_pllbase (
 		.outclk_3 (outclk_3), // outclk3.clk
 		.outclk_4 (outclk_4), // outclk4.clk
 		.locked   (locked)    //  locked.export
-`ifdef K3V_SDRAM_SCAN
-		,
-		.scanclk    (scanclk),
-		.phase_en   (phase_en),
-		.updn       (updn),
-		.cntsel     (cntsel),
-		.phase_done (phase_done)
-`endif
 	);
 
 endmodule
