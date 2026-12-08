@@ -1,161 +1,163 @@
 # GBA Plus for Analogue Pocket
 
-GBA Plus is a fork of [K3V GBA](https://github.com/K3v-68/k3v-gba) by K3V. It adds a
-throttled fast-forward speed setting (Unlimited, 1.5x, 2x, 3x; default 2x) under
-**Fast Forward Speed** in the core settings. Everything below describes the K3V
-base unless stated otherwise.
-
-![K3V GBA emblem](artwork/k3v-gba-emblem-master.png)
-
-[![Latest Release](https://img.shields.io/github/v/tag/K3v-68/k3v-gba?label=latest)](https://github.com/K3v-68/k3v-gba/releases/latest)
-[![Build](https://github.com/K3v-68/k3v-gba/actions/workflows/build-branch.yml/badge.svg)](https://github.com/K3v-68/k3v-gba/actions/workflows/build-branch.yml)
+[![Latest Release](https://img.shields.io/github/v/release/florianalber/k3v-gba?label=latest)](https://github.com/florianalber/k3v-gba/releases/latest)
+[![Build](https://github.com/florianalber/k3v-gba/actions/workflows/build-branch.yml/badge.svg?branch=main)](https://github.com/florianalber/k3v-gba/actions/workflows/build-branch.yml)
 [![Platform](https://img.shields.io/badge/platform-Analogue%20Pocket-blue)](https://openfpga-library.github.io/analogue-pocket/)
 
-K3V GBA is an open-source Game Boy Advance FPGA core for Analogue Pocket. The
-first public K3V release is `v0.1.0`.
+GBA Plus is an open-source Game Boy Advance core for the Analogue Pocket. It is
+a fork of [K3V GBA](https://github.com/K3v-68/k3v-gba) that adds:
 
-## Project lineage and focus
+- **Rewind** on X, about 15 seconds back.
+- **Fast forward you can actually play at**: throttled to 2x by default instead
+  of running as fast as the core can go.
+- **Safer saves and memory timing**: protection against corrupted saves when
+  you quit a game, and SDRAM timing that follows the datasheet.
 
-K3V is a maintained derivative of
-[mincer-ray/openfpga-GBA](https://github.com/mincer-ray/openfpga-GBA) v0.6.2,
-which ports the [MiSTer GBA core](https://github.com/MiSTer-devel/GBA_MiSTer)
-to Analogue Pocket. K3V retains that upstream CPU, GPU, audio, DMA, timer and
-serial foundation; it is not a ground-up GBA implementation. Outside the
-areas listed below, general gameplay accuracy should currently be expected to
-track the upstream core closely.
+The price for this is the **link port, which is removed**. See
+[What was removed](#what-was-removed) before you install.
 
-K3V's distinct work currently focuses on:
+GBA Plus is not a ground-up GBA implementation. The CPU, GPU, audio, DMA and
+timers come from the [MiSTer GBA core](https://github.com/MiSTer-devel/GBA_MiSTer),
+ported to the Pocket by
+[mincer-ray/openfpga-GBA](https://github.com/mincer-ray/openfpga-GBA), and
+reworked by K3V (RTC, saves, bridge handshakes, test and release tooling).
+Game compatibility should track those projects.
 
-- Reworked RTC behavior with powered-off catch-up and per-game state
-- Standard-size saves with separate `.rtc` sidecars and legacy migration
-- More robust save, PSRAM and Pocket bridge handshakes
-- Automated RTL regressions, reproducible packaging and audited multicorner timing
+## What GBA Plus changes
 
-The project's accuracy goal is evidence-driven improvement against public test
-ROMs and real GBA hardware. K3V should not be described as cycle-perfect or as
-more accurate than its upstream foundation until published results demonstrate
-the relevant engine-level differences.
+Compared with K3V GBA v0.1.5:
 
-## Features
+| Change | What you get |
+| --- | --- |
+| Rewind | Hold X to step back through the last 15 seconds (4 snapshots per second). Selectable: 15, 31 or 62 seconds, or off. |
+| Throttled fast forward | **Fast Forward Speed**: Unlimited, 1.5x, 2x (default) or 3x. |
+| Phase-locked video | The output raster is locked to the GBA's frame, which removes up to one frame of random input lag. |
+| Save protection on exit | Quitting a game while it is still writing its save no longer leaves a half-erased flash sector in the save file. |
+| EWRAM write fix | Byte writes to work RAM no longer read the word back first. Fixes the warbling audio in Golden Sun. |
+| SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
+| GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
+| Color Correction | Menu setting with GBA 2.2, GBA 1.6, NDS 1.6 and VBA 1.4 curves. Works with every display mode and on the Dock. |
+| Force RTC (ROM Hacks) | K3V's RTC override, renamed so it is clear what it is for. |
 
-- RTC with powered-off catch-up and separate per-game `.rtc` state
-- Save states and sleep
-- Fast-forward on Y, with Fastest and Stable rendering modes
-- Rewind on X (hold): a snapshot every 0.25, 0.5 or 1 s (15, 31 or 62 s back); off while Button Turbo uses X
-- Button turbo on X
-- Display filters and high-quality audio
-- Color correction (GBA 2.2, GBA 1.6, NDS 1.6, VBA 1.4): tones the raw, oversaturated
-  GBA colors down towards the original screen. Works with every display mode and on the
-  Dock. Leave it off when you use Pocket's "Original GBA LCD" display modes, which
-  already correct the colors.
+## What was removed
 
-The link port is not implemented: the core always reports no cable attached
-(no link cable, GameCube link, wireless adapter or Single-Pak download).
-
-## RTC and save compatibility
-
-RTC games use two independent files derived from the ROM's name, stored side by
-side in the same platform-common folder in Pocket's mirrored save tree:
-
-- `/Saves/gba/common/.../<game>.sav` contains only the standard 64 or 128 KiB
-  cartridge save shared at the GBA-platform level.
-- `/Saves/gba/common/.../<game>.rtc` contains K3V's separate 16-byte
-  powered-off RTC state.
-
-Save and RTC slots require a full FPGA reload whenever Pocket restarts their
-nonvolatile session. This prevents validation, clear, or RTC state from a
-previous session carrying into the next game load.
-
-The main reason for keeping RTC state in a separate sidecar is save
-interoperability: no K3V-specific footer changes the size or contents of the
-standard cartridge `.sav`. With the same ROM path and filename, that `.sav`
-can therefore be used directly by other Pocket GBA cores that use the common
-platform save, including Spiritualized GBA. Those cores ignore K3V's `.rtc`
-sidecar, so RTC state itself is not transferred between cores.
-
-Existing `v0.1.2` saves with an appended 16-byte footer migrate automatically.
-The core accepts the old record and on the next clean exit writes a
-standard-size `.sav` plus the `.rtc` sidecar. If both records are present, the
-legacy footer is treated as the migration source; this also preserves changes
-made after temporarily returning to `v0.1.2`. Back up saves before moving
-between core versions; older releases do not load the new sidecar.
-
-This uses the same per-game `.rtc` sidecar idea as newer EverDrive GBA
-implementations, but the binary RTC formats are different and are not
-interchangeable. The bundled legacy
-[`rtc-save-tool.html`](pages/rtc-save-tool.html) can still inspect, repair, or
-remove an appended footer locally in a browser; it does not upload saves.
-
-The **Force RTC (ROM Hacks)** setting is only for games that implement RTC but
-are not recognized automatically. It persists across games. Turn it off before
-loading games that do not need it.
+- **Link cable.** The link port logic is gone to make room for rewind; the
+  FPGA is nearly full. The core always reports that no cable is attached. No
+  link cable, no GameCube link, no wireless adapter, no Single-Pak download
+  play. If you trade Pokémon or play multiplayer, stay on K3V GBA or another
+  GBA core.
+- **Fast-forward audio.** Fast forward is always silent. Normal-pitch audio at
+  2x was tried and audibly pumped on the device, so it was taken out again.
 
 ## Installation
 
-1. Download the latest `florianalber.GBAPlus_<version>.zip` release package.
-2. Merge its `Assets/`, `Cores/`, and `Platforms/` folders into the root of the
-   Pocket SD card.
-3. Put ROMs and `gba_bios.bin` in `/Assets/gba/common/`.
+1. Download `florianalber.GBAPlus_<version>.zip` from the
+   [latest release](https://github.com/florianalber/k3v-gba/releases/latest).
+2. Merge its `Assets/`, `Cores/` and `Platforms/` folders into the root of the
+   Pocket SD card. On macOS, merge by hand: Finder replaces folders instead of
+   merging them.
+3. Put your ROMs and `gba_bios.bin` in `/Assets/gba/common/`.
 
-On macOS, merge folders manually because Finder may replace existing folders.
+GBA Plus installs next to other GBA cores and shares their ROM, BIOS and save
+folders. It needs Pocket firmware 1.1 or newer; the display modes need 2.0.
+
+## Controls and settings
+
+| Button | Function |
+| --- | --- |
+| Y | Fast forward (hold or toggle) |
+| X | Rewind (hold), or turbo if Button Turbo is on |
+
+| Setting | Options (default first) |
+| --- | --- |
+| Fast Forward Mode | Hold, Toggle, Disabled |
+| Fast Forward Speed | 2x, Unlimited, 1.5x, 3x |
+| Fast Forward Render | Stable, Fastest (may tear) |
+| Rewind (X Button) | Smooth 15 s, Medium 31 s, Coarse 62 s, Off |
+| Button Turbo | Disabled, Turbo A, Turbo B |
+| Color Correction | Off, GBA 2.2, GBA 1.6, NDS 1.6, VBA 1.4 |
+| Force RTC (ROM Hacks) | Off, On |
+
+Notes:
+
+- Rewind and Button Turbo share X. While Button Turbo is on, rewind is off.
+- Rewind keeps its history in memory only. It is gone after you quit the game.
+- Leave Color Correction off when you use the Pocket's "Original GBA LCD"
+  display modes. Those already correct the colors, and both together correct
+  twice.
+- **Force RTC (ROM Hacks)** is only for games that use a real-time clock but
+  are not recognized automatically. It stays on across games, so turn it off
+  again for games that do not need it.
+
+## Saves and RTC
+
+Unchanged from K3V GBA. Saves are standard 64 or 128 KiB cartridge saves in
+`/Saves/gba/common/`, so they work with other Pocket GBA cores that use the
+common save folder. RTC games keep their clock state in a separate
+`<game>.rtc` file next to the save; other cores ignore that file, so the clock
+state does not move between cores.
+
+Saves from K3V GBA v0.1.2 with an appended 16-byte footer migrate
+automatically on the next clean exit. The bundled
+[`rtc-save-tool.html`](pages/rtc-save-tool.html) can inspect or remove such a
+footer locally in a browser. Back up your saves before you switch cores or
+versions.
 
 ## Known limitations
 
-- Fast-forward speed varies with each game's use of slower external memory.
-- Fastest rendering can tear because the core does not have a spare framebuffer.
+- No link cable (see above), and fast forward is silent.
+- Fast-forward speed depends on how much each game uses slow cartridge memory;
+  not every game reaches 3x or more.
+- The Fastest render mode can tear because there is no spare framebuffer.
 - 64 MiB GBA Video cartridges are not supported.
-- Link cable is not supported; the link port always reads as disconnected.
-- Solar, gyro, tilt and cartridge-rumble peripherals are not currently implemented.
+- Solar, gyro, tilt and rumble cartridges are not supported.
 
-## Verification
+## Reporting problems
 
-The regression suite covers RTC behavior, Pocket bridge read pipelining, save
-loading/unloading across asynchronous clock domains, PSRAM handshakes, invalid
-save rejection, and stalled memory responses. Release builds additionally
-require a clean Quartus compile,
-fresh output files, complete custom TimeQuest reports, no critical warnings, and
-non-negative timing slack. Every compile is measured against a budget of
-17,900 ALMs and 278 M10K RAM blocks (the v0.1.4 release build used 17,655 ALMs;
-the budget was raised by 245 for rewind). The v0.2.0 gate rejects
-builds above 16,780 ALMs or 281 M10Ks (+3 versus that baseline), and the next
-stretch target is at most 16,500 ALMs (89.29% of the device). CI publishes a
-machine-readable JSON result and a Markdown summary for every build. See
-[AUDIT_REPORT.md](AUDIT_REPORT.md).
+Please name the game, its region or revision, your Pocket firmware and the
+core version. If the same problem also happens in K3V GBA or openfpga-GBA, it
+most likely belongs upstream.
 
 ## Building from source
 
-Requirements:
-
-- Python 3
-- GHDL and Icarus Verilog for regression tests
-- Quartus Prime Lite 21.1.1 Build 850, or Docker
-
-Run the regressions:
+Requirements: Python 3, GHDL and Icarus Verilog for the regression tests, and
+Quartus Prime Lite 21.1.1 Build 850 or Docker for the bitstream.
 
 ```bash
-python3 scripts/run_tests.py
+python3 scripts/run_tests.py   # regressions
+./scripts/build.sh             # build and package (build.ps1 on Windows)
 ```
 
-Build and package:
+A successful build creates `dist/florianalber.GBAPlus_<version>.zip` with
+SHA-256 and provenance sidecars. Every push is built in GitHub Actions and has
+to pass the regressions, a clean Quartus compile without critical warnings,
+non-negative timing slack in all corners, and a resource budget of 17,900 ALMs
+and 281 M10K blocks. Releases are cut by the `Release` workflow, which takes
+its notes from [CHANGELOG.md](CHANGELOG.md). [AUDIT_REPORT.md](AUDIT_REPORT.md)
+documents the K3V engineering audit this fork builds on.
 
-```bash
-./scripts/build.sh
-```
+## Credits
 
-On Windows PowerShell, use `./scripts/build.ps1`. A successful build creates
-`dist/florianalber.GBAPlus_<version>.zip` plus SHA-256 and provenance sidecars.
+GBA Plus exists because of the work of others:
 
-## Upstream projects
-
-- [mincer-ray/openfpga-GBA](https://github.com/mincer-ray/openfpga-GBA)
-- [MiSTer GBA](https://github.com/MiSTer-devel/GBA_MiSTer)
-- [Analogue openFPGA](https://www.analogue.co/developer)
-- [analogue-pocket-utils](https://github.com/agg23/analogue-pocket-utils)
-- [budude2/openfpga-GBC](https://github.com/budude2/openfpga-GBC)
+- [K3V GBA](https://github.com/K3v-68/k3v-gba) by K3V: the direct base of this
+  fork.
+- [mincer-ray/openfpga-GBA](https://github.com/mincer-ray/openfpga-GBA): the
+  Pocket port K3V is derived from. The EWRAM, GPIO and color correction
+  changes here follow its later releases.
+- [MiSTer GBA](https://github.com/MiSTer-devel/GBA_MiSTer) by Robert Peip
+  (FPGAzumSpass) and contributors: the GBA core itself.
+- [Analogue openFPGA](https://www.analogue.co/developer),
+  [analogue-pocket-utils](https://github.com/agg23/analogue-pocket-utils) and
+  [budude2/openfpga-GBC](https://github.com/budude2/openfpga-GBC).
 
 ## License and provenance
 
-This repository contains components under multiple compatible open-source
-licenses plus Analogue and Intel framework/IP files under their original terms.
-Copyright, licensing, and import provenance are preserved in [LICENSE](LICENSE),
-[LICENSES](LICENSES), [NOTICE](NOTICE), and the individual source headers.
+The core is distributed under GPL-3.0-or-later, with GPL-2.0 parts from the
+MiSTer core and Analogue and Intel framework files under their own terms. The
+full source for every release is this repository at the release tag.
+Copyright, licensing and import provenance are kept in [LICENSE](LICENSE),
+[LICENSES](LICENSES), [NOTICE](NOTICE) and the individual source headers.
+
+GBA Plus is not affiliated with or endorsed by Nintendo, Analogue, K3V or the
+upstream projects.
