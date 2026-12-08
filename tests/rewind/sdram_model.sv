@@ -26,7 +26,8 @@ module sdram_model (
     localparam int T_RCD = 2;   // 18 ns at 9.93 ns
     localparam int T_RP  = 2;   // 18 ns
     localparam int T_WR  = 2;   // 12 ns
-    localparam int T_RFC = 6;   // 60 ns
+    localparam int T_RFC = 10;  // 97.5 ns (AS4C32M16MS-6; the MSA needs 80 ns)
+    localparam int T_DAL = 5;   // last data-in to next ACTIVE/REFRESH with auto-precharge
 
     // word address = {row[12:0], ba[1:0], col[9:0]} as sdram_pocket splits it
     reg [15:0] mem [0:(1<<24)-1];   // word addresses 0x1000000..0x1FFFFFF
@@ -118,7 +119,7 @@ module sdram_model (
                 mem[wa[23:0]] <= dq;
                 if (a[10]) begin
                     row_open[ba] <= 0;
-                    t_closed[ba] <= cycle + 1 + T_WR + T_RP;
+                    t_closed[ba] <= cycle + T_DAL;
                 end
             end
             3'b010: begin // PRECHARGE
@@ -127,12 +128,9 @@ module sdram_model (
             3'b001: begin // AUTO REFRESH
                 for (i = 0; i < 4; i = i + 1) begin
                     if (row_open[i]) fail("REFRESH with an open bank");
-                    // The inherited controller refreshes 5 clocks after a READ,
-                    // one clock earlier than read + burst + tRP. That is how
-                    // main behaves on hardware and not what is under test here,
-                    // so the model tolerates exactly this one clock.
-                    if (cycle + 1 < t_closed[i]) fail("REFRESH violates tRP");
+                    if (cycle < t_closed[i]) fail("REFRESH violates tRP");
                 end
+                if (cycle < t_ready) fail("REFRESH violates tRFC");
                 t_ready <= cycle + T_RFC;
             end
             default: ;

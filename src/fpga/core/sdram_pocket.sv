@@ -145,9 +145,19 @@ localparam STATE_CH2_WR2  = 4'd10;  // Second 16-bit WRITE for ch2 32-bit writes
 localparam STATE_CH3_WR2  = 4'd11;  // Words 2..4 of a ch3 64-bit write
 localparam STATE_CH3_WR3  = 4'd12;
 localparam STATE_CH3_WR4  = 4'd13;
+localparam STATE_RFSH_WAIT = 4'd14; // tRFC wait after AUTO REFRESH
+
+// Datasheet timing at 9.93 ns per clock (AS4C32M16MS/MSA-6):
+//   tRP  = 18 ns   -> 2 clocks between the end of a burst and the next command
+//   tRFC = 80 ns (MSA) / 97.5 ns (MS) -> 10 clocks from AUTO REFRESH to the
+//          next ACTIVE or AUTO REFRESH
+// RFSH_WAIT_CYCLES is the number of clocks spent in STATE_RFSH_WAIT; the
+// following command is issued RFSH_WAIT_CYCLES + 2 clocks after the refresh.
+localparam [3:0] RFSH_WAIT_CYCLES = 4'd8;
 
 reg  [3:0] state = STATE_STARTUP;
 reg [13:0] refresh_count = STARTUP_REFRESH_MAX - STARTUP_CYCLES;
+reg  [3:0] rfsh_wait = 0;
 
 assign sdram_ready = (state != STATE_STARTUP);
 assign ch3_dout    = {rd_data_second, rd_data};
@@ -339,13 +349,14 @@ always @(posedge clk) begin
                 command     <= CMD_PRECHARGE;
                 sd_addr[10] <= 1'b1;
             end
+            // 12 clocks (119 ns) after each refresh covers tRFC.
             if (refresh_count == (STARTUP_REFRESH_MAX - 55)) begin
                 command <= CMD_AUTO_REFRESH;
             end
-            if (refresh_count == (STARTUP_REFRESH_MAX - 47)) begin
+            if (refresh_count == (STARTUP_REFRESH_MAX - 43)) begin
                 command <= CMD_AUTO_REFRESH;
             end
-            if (refresh_count == (STARTUP_REFRESH_MAX - 39)) begin
+            if (refresh_count == (STARTUP_REFRESH_MAX - 31)) begin
                 command <= CMD_LOAD_MODE;
                 sd_addr <= MODE;
             end
@@ -470,17 +481,27 @@ always @(posedge clk) begin
         STATE_IDLE_1: begin
             state <= STATE_IDLE;
             if (refresh_count > CYCLES_PER_REFRESH) begin
-                state   <= STATE_RFSH;
-                command <= CMD_AUTO_REFRESH;
-                refresh_count <= refresh_count - CYCLES_PER_REFRESH + 1'd1;
+                state <= STATE_RFSH;
             end
         end
 
         // --------------------------------------------------------
         // Refresh
         // --------------------------------------------------------
+        // The refresh command leaves one clock later than IDLE_1, i.e. six
+        // clocks after a READ: the burst's auto-precharge starts four clocks
+        // after the READ and needs tRP (two clocks) before the next command.
+        // The controller then waits out tRFC before it accepts new work.
         STATE_RFSH: begin
-            state <= STATE_IDLE_5;
+            command       <= CMD_AUTO_REFRESH;
+            refresh_count <= refresh_count - CYCLES_PER_REFRESH + 1'd1;
+            rfsh_wait     <= RFSH_WAIT_CYCLES;
+            state         <= STATE_RFSH_WAIT;
+        end
+
+        STATE_RFSH_WAIT: begin
+            if (rfsh_wait == 0) state <= STATE_IDLE;
+            else                rfsh_wait <= rfsh_wait - 1'd1;
         end
     endcase
 
