@@ -1,7 +1,7 @@
 // Behavioural SDR SDRAM model for the rewind regressions.
 //
 // Models what sdram_pocket uses: CAS latency 2, burst-4 sequential reads,
-// single-location writes, auto-precharge, auto-refresh. Only the upper half
+// single-location writes with DQM byte masking, auto-precharge, auto-refresh. Only the upper half
 // of the address space (EWRAM, save state staging, rewind slots) is backed by
 // storage; the ROM half reads back a function of the address.
 //
@@ -112,11 +112,13 @@ module sdram_model (
                 if (!row_open[ba]) fail("WRITE on a closed bank");
                 if (cycle - t_active[ba] < T_RCD) fail("WRITE violates tRCD");
                 if (dq_oe || rd_v[0]) fail("WRITE while read data is on the bus");
-                if (dqm != 2'b00) fail("WRITE with DQM set");
+                if (^dqm === 1'bx) fail("WRITE with DQM undefined");
                 if (^dq === 1'bx) fail("WRITE data undefined");
                 wa = {row_addr[ba], ba, a[9:0]};
                 if (!wa[24]) fail("WRITE into the ROM half during the test");
-                mem[wa[23:0]] <= dq;
+                // DQM has zero latency on writes: a set bit keeps that byte
+                if (!dqm[0]) mem[wa[23:0]][7:0]  <= dq[7:0];
+                if (!dqm[1]) mem[wa[23:0]][15:8] <= dq[15:8];
                 if (a[10]) begin
                     row_open[ba] <= 0;
                     t_closed[ba] <= cycle + T_DAL;
