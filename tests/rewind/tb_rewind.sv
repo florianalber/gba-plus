@@ -70,6 +70,7 @@ module tb_rewind;
     reg         ch2_rd = 0, ch2_wr = 0;
     reg  [24:0] ch2_addr = 0;
     reg  [31:0] ch2_din = 0;
+    reg   [3:0] ch2_be = 4'hf;
     wire [31:0] ch2_dout;
     wire        ch2_ready;
     wire        ch3_rd, ch3_wr;
@@ -83,7 +84,7 @@ module tb_rewind;
         .rd_req(rd_req), .rd_addr(rd_addr), .rd_data(rd_data),
         .rd_data_second(rd_data_second), .rd_ready(rd_ready),
         .wr_req(1'b0), .wr_addr(25'd0), .wr_data(16'd0),
-        .ch2_rd(ch2_rd), .ch2_wr(ch2_wr), .ch2_addr(ch2_addr), .ch2_din(ch2_din),
+        .ch2_rd(ch2_rd), .ch2_wr(ch2_wr), .ch2_addr(ch2_addr), .ch2_din(ch2_din), .ch2_be(ch2_be),
         .ch2_dout(ch2_dout), .ch2_ready(ch2_ready),
         .ch3_rd(ch3_rd), .ch3_wr(ch3_wr), .ch3_addr(ch3_addr), .ch3_din(ch3_din),
         .ch3_dout(ch3_dout), .ch3_ready(ch3_ready),
@@ -257,6 +258,8 @@ module tb_rewind;
     integer stall, stall_max = 0, stalled_writes = 0, ew_writes = 0, ew_reads = 0, rom_reads = 0;
     reg [15:0] ew_idx;
     reg [31:0] ew_data;
+    reg  [3:0] ew_be;
+    integer    ew_partial = 0;
     reg        ew_inflight = 0;   // ew_now[ew_idx] is newer than the SDRAM content
     wire game_runs = !core_sleep && !rw_pause && sdram_ready && enable;
 
@@ -283,8 +286,18 @@ module tb_rewind;
                 ew_wr_req <= 0;
                 if (stall > 0) stalled_writes = stalled_writes + 1;
                 if (stall > stall_max) stall_max = stall;
-                ch2_addr <= {1'b0, 1'b1, 7'b0, ew_idx}; ch2_din <= ew_data; ch2_wr <= 1;
-                ew_now[ew_idx] = ew_data;
+                // like the GBA bus: dword, halfword and byte writes
+                case ($urandom(rng) % 4)
+                    0, 1:    ew_be = 4'b1111;
+                    2:       ew_be = ($urandom(rng) % 2) ? 4'b1100 : 4'b0011;
+                    default: ew_be = 4'b0001 << ($urandom(rng) % 4);
+                endcase
+                if (ew_be != 4'b1111) ew_partial = ew_partial + 1;
+                ch2_addr <= {1'b0, 1'b1, 7'b0, ew_idx}; ch2_din <= ew_data; ch2_be <= ew_be; ch2_wr <= 1;
+                if (ew_be[0]) ew_now[ew_idx][7:0]   = ew_data[7:0];
+                if (ew_be[1]) ew_now[ew_idx][15:8]  = ew_data[15:8];
+                if (ew_be[2]) ew_now[ew_idx][23:16] = ew_data[23:16];
+                if (ew_be[3]) ew_now[ew_idx][31:24] = ew_data[31:24];
                 ew_inflight = 1;
                 @(posedge clk); ch2_wr <= 0;
                 while (!ch2_ready) @(posedge clk);
@@ -390,8 +403,9 @@ module tb_rewind;
         while (checked < want) @(posedge clk);
         if (dut.count != 2) fail("ring count wrong after rewind and a new capture");
 
-        $display("game stub: %0d EWRAM writes (%0d waited for a page, worst %0d clocks = %0.1f us), %0d EWRAM reads, %0d ROM reads",
-                 ew_writes, stalled_writes, stall_max, stall_max * 9.934e-3, ew_reads, rom_reads);
+        $display("game stub: %0d EWRAM writes (%0d byte/halfword, %0d waited for a page, worst %0d clocks = %0.1f us), %0d EWRAM reads, %0d ROM reads",
+                 ew_writes, ew_partial, stalled_writes, stall_max, stall_max * 9.934e-3, ew_reads, rom_reads);
+        if (ew_partial == 0) fail("no byte/halfword EWRAM writes were exercised");
         $display("worst core stop %0.3f ms, worst background copy %0.3f ms", stop_cycles_max / 1.0e6, copy_ms_max_ns / 1.0e6);
         if (errors + ram.errors == 0) $display("PASS tb_rewind");
         else $display("FAIL tb_rewind: %0d errors, %0d SDRAM protocol errors", errors, ram.errors);

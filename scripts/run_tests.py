@@ -141,6 +141,17 @@ def main() -> int:
             vvp,
         ],
     )
+    run(
+        root,
+        [
+            python,
+            "tests/reset_drain/run.py",
+            "--iverilog",
+            iverilog,
+            "--vvp",
+            vvp,
+        ],
+    )
     rewind_command = [
         python,
         "tests/rewind/run.py",
