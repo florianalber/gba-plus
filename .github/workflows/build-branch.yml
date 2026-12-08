@@ -54,7 +54,7 @@ jobs:
           test -s "$rpt" || exit 0
           grep -n -m1 -A45 "^; Fitter Resource Usage Summary" "$rpt" | cut -c1-110 || true
           grep -n -m1 -A6 "^; Fitter Resource Utilization by Entity" "$rpt" | cut -c1-260 || true
-          grep -E "^; +\|" "$rpt" | grep -E "rewind_ctrl:rewind +;|sdram_pocket:sdram +;|gba_top:gba +;|core_top:ic +;|save_state_controller:ss_ctrl +;|gba_savestates:igba_savestates +;|gba_memorymux:igba_memorymux +;|gba_cpu:igba_cpu +;|gba_gpu:igba_gpu +;|video_adapter:video_out +;|ff_audio_ola:ff_audio +;|altdpram:page_done" | cut -c1-260 || true
+          grep -E "^; +\|" "$rpt" | grep -E "rewind_ctrl:rewind +;|sdram_pocket:sdram +;|gba_top:gba +;|core_top:ic +;|save_state_controller:ss_ctrl +;|gba_savestates:igba_savestates +;|gba_memorymux:igba_memorymux +;|gba_cpu:igba_cpu +;|gba_gpu:igba_gpu +;|video_adapter:video_out +;|altdpram:page_done" | cut -c1-260 || true
 
       - name: Report worst setup endpoints
         if: always()

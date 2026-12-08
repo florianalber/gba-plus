@@ -107,30 +107,6 @@
         ]
       },
       {
-        "name": "Fast Forward Sound",
-        "id": 29,
-        "type": "list",
-        "enabled": true,
-        "address": "0x98",
-        "persist": true,
-        "writeonly": true,
-        "defaultval": 0,
-        "options": [
-          {
-            "name": "Normal pitch",
-            "value": 0
-          },
-          {
-            "name": "Fast (higher pitch)",
-            "value": 1
-          },
-          {
-            "name": "Off",
-            "value": 2
-          }
-        ]
-      },
-      {
         "name": "Rewind (X Button)",
         "id": 28,
         "type": "list",
