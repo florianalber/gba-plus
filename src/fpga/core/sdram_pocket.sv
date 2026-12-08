@@ -370,6 +370,16 @@ always @(posedge clk) begin
                 command <= CMD_LOAD_MODE;
                 sd_addr <= MODE;
             end
+`ifdef K3V_SDRAM_SCAN
+            // Diagnostic phase scan: a bad clock phase can turn any command
+            // into a write of the extended mode register, so put its
+            // defaults back (full array self refresh, full drive strength).
+            if (refresh_count == (STARTUP_REFRESH_MAX - 23)) begin
+                command <= CMD_LOAD_MODE;
+                sd_ba   <= 2'b10;
+                sd_addr <= 0;
+            end
+`endif
             if (refresh_count == 0) begin
                 state         <= STATE_IDLE;
                 refresh_count <= 0;

@@ -837,6 +837,8 @@ set_global_assignment -name QIP_FILE ../core/mf_pllbase.qip
 
 # Phase 3: Memory controllers & data loaders
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/sdram_pocket.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../core/sdram_scan.sv
+set_global_assignment -name VERILOG_MACRO "K3V_SDRAM_SCAN=1"
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/apf_write_ingress.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/psram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/data_unloader.sv
