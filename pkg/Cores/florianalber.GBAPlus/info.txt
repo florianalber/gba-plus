@@ -13,7 +13,7 @@ Not supported: link cable (removed to make room for rewind), fast-forward
 audio, solar, gyro, tilt and rumble cartridges.
 
 Source and issue tracker:
-https://github.com/florianalber/k3v-gba
+https://github.com/florianalber/gba-plus
 
 Third-party components retain their original licenses and notices. See LICENSE
 and NOTICE in the source repository.

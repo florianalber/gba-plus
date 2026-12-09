@@ -1,7 +1,7 @@
 # GBA Plus for Analogue Pocket
 
-[![Latest Release](https://img.shields.io/github/v/release/florianalber/k3v-gba?label=latest)](https://github.com/florianalber/k3v-gba/releases/latest)
-[![Build](https://github.com/florianalber/k3v-gba/actions/workflows/build-branch.yml/badge.svg?branch=main)](https://github.com/florianalber/k3v-gba/actions/workflows/build-branch.yml)
+[![Latest Release](https://img.shields.io/github/v/release/florianalber/gba-plus?label=latest)](https://github.com/florianalber/gba-plus/releases/latest)
+[![Build](https://github.com/florianalber/gba-plus/actions/workflows/build-branch.yml/badge.svg?branch=main)](https://github.com/florianalber/gba-plus/actions/workflows/build-branch.yml)
 [![Platform](https://img.shields.io/badge/platform-Analogue%20Pocket-blue)](https://openfpga-library.github.io/analogue-pocket/)
 
 GBA Plus is an open-source Game Boy Advance core for the Analogue Pocket. It is
@@ -52,7 +52,7 @@ Compared with K3V GBA v0.1.5:
 ## Installation
 
 1. Download `florianalber.GBAPlus_<version>.zip` from the
-   [latest release](https://github.com/florianalber/k3v-gba/releases/latest).
+   [latest release](https://github.com/florianalber/gba-plus/releases/latest).
 2. Merge its `Assets/`, `Cores/` and `Platforms/` folders into the root of the
    Pocket SD card. On macOS, merge by hand: Finder replaces folders instead of
    merging them.
