@@ -49,6 +49,7 @@ module cart_bus #(
     output reg         copy_busy  = 1'b0,
     output reg         copy_done  = 1'b0,
     output reg         copy_ok    = 1'b0,   // header fixed byte 0x96 was read
+    output reg  [13:0] cart_id    = 14'd0,  // checksum of header bytes 0xA0..0xBF (title, game code, version)
     output reg         wr_valid   = 1'b0,
     input  wire        wr_ready,
     output reg  [24:0] wr_addr    = 25'd0,  // byte address, halfword aligned
@@ -187,6 +188,7 @@ module cart_bus #(
                 end else if (enable && copy_start && powered && !copy_done) begin
                     copy_busy <= 1'b1;
                     copy_ok   <= 1'b0;
+                    cart_id   <= 14'd0;
                     haddr     <= 25'd0;
                     empty_run <= '0;
                     rom_end   <= 26'd0;
@@ -232,6 +234,8 @@ module cart_bus #(
                     // Header byte 0xB2 is fixed at 0x96 on every Game Pak.
                     if (haddr[23:0] == 24'h000059 && ad_in[7:0] == 8'h96)
                         copy_ok <= 1'b1;
+                    if (haddr[23:4] == 20'h00005)
+                        cart_id <= {cart_id[12:0], cart_id[13]} ^ ad_in[13:0] ^ {12'd0, ad_in[15:14]};
                 end
                 timer <= TG;
                 state <= S_RECOVER;

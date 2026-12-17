@@ -18,7 +18,10 @@ Download `GBAPlus-<tag>.zip` below and merge its `Cores/` and `Platforms/` folde
 - SRAM, Flash and EEPROM saves go to the cartridge.
 - The cartridge's own clock, solar sensor, gyro and rumble are driven by the game directly, like the save chip. This is new and untested on hardware.
 - While the cartridge is copied, a white bar grows at the bottom of the screen. Its full width stands for 32 MB, so small games start with a short bar. A red bar means the cartridge was not read: clean the contacts and try again.
-- Sleep and wake with a cartridge is untested.
+- Sleep, Memories and rewind wait until the game has finished writing its save, so a state is never taken in the middle of a save.
+- A Memory or sleep state remembers which cartridge it was made with. If you wake up or load it with a different cartridge in the slot, a red bar appears and the core does not write to that cartridge until you reset it.
+- Setting **Protect Cartridge Save**: when on, the core never writes to the save chip. Games with SRAM or 128K Flash saves (for example the Pokémon games) still load their save and report an error when saving. Games with 64K Flash or EEPROM saves cannot read their save while it is on and start as if empty.
+- Sleep and wake with a cartridge is untested on hardware.
 
 ## Please report
 

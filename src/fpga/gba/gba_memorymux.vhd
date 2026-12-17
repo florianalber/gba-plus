@@ -121,6 +121,8 @@ entity gba_memorymux is
       cart_rnw             : out    std_logic := '1';
       cart_sram            : out    std_logic := '0';
       cart_gpio            : out    std_logic := '0';
+      cart_id              : in     std_logic_vector(13 downto 0) := (others => '0');
+      cart_mismatch        : out    std_logic := '0';
       cart_addr            : out    std_logic_vector(23 downto 0) := (others => '0');
       cart_wdata           : out    std_logic_vector(15 downto 0) := (others => '0');
       cart_done            : in     std_logic := '0';
@@ -185,6 +187,7 @@ architecture arch of gba_memorymux is
    
    signal cart_sram_i        : std_logic := '0';
    signal cart_gpio_rd       : std_logic := '0'; -- Game Pak GPIO read-enable (0x80000C8 bit 0) as last written
+   signal adr_is_cart_gpio   : std_logic;        -- adr_save is 0x080000C4..C9
    signal adr_save           : std_logic_vector(gbbusadr_bits-1 downto 0);
    signal acc_save           : std_logic_vector(1 downto 0);
    signal Dout_save          : std_logic_vector(31 downto 0) := (others => '0');
@@ -277,10 +280,10 @@ architecture arch of gba_memorymux is
    
    -- savestate
    signal SAVESTATE_EEPROM  : std_logic_vector(31 downto 0);
-   signal SAVESTATE_FLASH   : std_logic_vector(16 downto 0);
+   signal SAVESTATE_FLASH   : std_logic_vector(31 downto 0);
    
    signal SAVESTATE_EEPROM_BACK : std_logic_vector(31 downto 0);
-   signal SAVESTATE_FLASH_BACK  : std_logic_vector(16 downto 0);
+   signal SAVESTATE_FLASH_BACK  : std_logic_vector(31 downto 0);
 
    -- mem_bus_done is a single-cycle handshake consumed throughout the CPU.
    -- Keep its source register in place so the state mux cannot be retimed
@@ -299,6 +302,7 @@ begin
    -- can wait for queued flash program/sector/chip erase writes to drain.  In
    -- particular, FLASH_WRITEBLOCK remains non-IDLE across the whole block.
    cart_sram <= cart_sram_i;
+   adr_is_cart_gpio <= '1' when (adr_save(27 downto 4) = x"80000C" and (adr_save(3 downto 1) = "010" or adr_save(3 downto 1) = "011" or adr_save(3 downto 1) = "100")) else '0';
 
    memory_idle <= '1' when state = IDLE and mem_bus_ena = '0' else '0';
 
@@ -395,6 +399,9 @@ begin
    SAVESTATE_FLASH_BACK(8  downto 6)  <= std_logic_vector(to_unsigned(tEEPROMSTATE'POS(eepromMode), 3));
    SAVESTATE_FLASH_BACK(12 downto 9)  <= std_logic_vector(to_unsigned(tFLASHSTATE'POS(flashState), 4));
    SAVESTATE_FLASH_BACK(16 downto 13) <= std_logic_vector(to_unsigned(tFLASHSTATE'POS(flashReadState), 4));
+   -- Which Game Pak the state was taken with (bit 17 = taken in cartridge mode)
+   SAVESTATE_FLASH_BACK(17)           <= cart_live;
+   SAVESTATE_FLASH_BACK(31 downto 18) <= cart_id when cart_live = '1' else (others => '0');
    
    debug_mem(7 downto 0)  <= std_logic_vector(to_unsigned(tState'POS(state), 8));
    debug_mem(31 downto 8) <= (others => '0');
@@ -420,6 +427,14 @@ begin
             eepromMode      <= tEEPROMSTATE'VAL(to_integer(unsigned(SAVESTATE_FLASH(8 downto 6))));
             flashState      <= tFLASHSTATE'VAL(to_integer(unsigned(SAVESTATE_FLASH(12 downto 9))));
             flashReadState  <= tFLASHSTATE'VAL(to_integer(unsigned(SAVESTATE_FLASH(16 downto 13))));
+
+            -- A state from another Game Pak than the one in the slot: the core
+            -- blocks every write to the cartridge until the next plain reset.
+            if (cart_live = '1' and SAVESTATE_FLASH(17) = '1' and SAVESTATE_FLASH(31 downto 18) /= cart_id) then
+               cart_mismatch <= '1';
+            else
+               cart_mismatch <= '0';
+            end if;
             
             sdram_addr_buf  <= (others => '1');
             state           <= IDLE;
@@ -574,7 +589,7 @@ begin
                            -- GPIO registers only replace ROM data once the game sets the read-enable bit (0x80000C8 bit 0)
                            -- With a Game Pak in the slot the registers live on the cartridge
                            -- (clock, solar sensor, gyro), so readable ones are fetched from there.
-                           elsif (cart_live = '1' and cart_gpio_rd = '1' and unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C9#) then
+                           elsif (cart_live = '1' and cart_gpio_rd = '1' and adr_is_cart_gpio = '1') then
                               mem_bus_done <= '0';
                               cache_read_enable <= '0';
                               cart_req    <= '1';
@@ -677,7 +692,7 @@ begin
                            if (cart_live = '1') then
                               -- GPIO writes go to the cartridge. A 32 bit write only
                               -- reaches the register it addresses.
-                              if (unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C9# and adr_save(0) = '0') then
+                              if (adr_is_cart_gpio = '1' and adr_save(0) = '0') then
                                  mem_bus_done <= '0';
                                  cart_req    <= '1';
                                  cart_rnw    <= '0';

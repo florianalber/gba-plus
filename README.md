@@ -77,6 +77,7 @@ folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 | Button Turbo | Disabled, Turbo A, Turbo B |
 | Color Correction | Off, GBA 2.2, GBA 1.6, NDS 1.6, VBA 1.4 |
 | Force RTC (ROM Hacks) | Off, On |
+| Protect Cartridge Save | Off, On |
 
 Notes:
 

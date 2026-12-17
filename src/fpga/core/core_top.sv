@@ -1368,6 +1368,8 @@ wire        cart_copy_done;
 wire        cart_copy_ok;
 wire        cart_wr_valid;
 wire        cart_req, cart_rnw, cart_sram, cart_gpio, cart_done;
+wire [13:0] cart_id;
+wire        cart_mismatch;
 wire [23:0] cart_addr;
 wire [15:0] cart_wdata, cart_rdata;
 wire        cart_wr_ready = ~sdram_wr_pending & ~ss_sdram_wr_req;
@@ -1384,14 +1386,15 @@ cart_bus cart (
     .copy_busy  ( ),
     .copy_done  ( cart_copy_done ),
     .copy_ok    ( cart_copy_ok ),
+    .cart_id    ( cart_id ),
     .wr_valid   ( cart_wr_valid ),
     .wr_ready   ( cart_wr_ready ),
     .wr_addr    ( cart_copy_addr ),
     .wr_data    ( cart_copy_data ),
     .rom_end    ( cart_rom_end ),
 
-    .req        ( cart_req ),
-    .rnw        ( cart_rnw ),
+    .req        ( cart_req & cart_req_q ),      // one clock late: cart_block is valid
+    .rnw        ( cart_rnw | cart_block ),
     .sram       ( cart_sram ),
     .addr       ( cart_addr ),
     .wdata      ( cart_wdata ),
@@ -1418,13 +1421,43 @@ cart_bus cart (
 // of a Flash or EEPROM command sequence, so a game that wakes up on a chip
 // that lost power in between does not continue half a sequence.
 reg [25:0] cart_ff_hold_count = 26'd0;
-wire       cart_ff_hold = |cart_ff_hold_count;
+reg        cart_ff_hold = 1'b0;         // registered: it gates save states and rewind
 reg        cart_req_q = 1'b0;
+
+// "Protect Cartridge Save": a blocked write goes out as a read, so the
+// save chip never sees a write strobe. GPIO (clock) writes still pass.
+// A 128K Flash needs command writes to be read at all (chip ID, bank
+// switch), so for it only the harmless command shapes pass, and the write
+// behind a blocked program or erase command is blocked whatever it is.
+// Other cartridges get no write at all; with Flash 64K or EEPROM the game
+// then cannot read its save either, with SRAM it can.
+wire cart_protect_s;
+wire [7:0] cart_wd8   = cart_wdata[7:0];
+wire       cart_a5555 = (cart_addr[15:0] == 16'h5555);
+wire       cart_fl_ok = (cart_a5555 && (cart_wd8 == 8'hAA || cart_wd8 == 8'h90 ||
+                                        cart_wd8 == 8'hF0 || cart_wd8 == 8'hB0)) ||
+                        (cart_addr[15:0] == 16'h2AAA && cart_wd8 == 8'h55) ||
+                        (cart_addr[15:0] == 16'h0000 && cart_wd8[7:1] == 7'd0);
+wire       cart_fl_kill = cart_a5555 && (cart_wd8 == 8'hA0 || cart_wd8 == 8'h80);
+reg        cart_block   = 1'b0;
+reg        cart_wp_skip = 1'b0;
+always @(posedge clk_sys) begin
+    if (cart_req && !cart_req_q) begin
+        cart_block <= ~cart_rnw & ~cart_gpio &
+                      (cart_mismatch |
+                       (cart_protect_s & (~cart_sram | ~det_flash_1m | ~cart_fl_ok | cart_wp_skip)));
+        if (cart_sram && !cart_rnw)
+            cart_wp_skip <= cart_fl_kill;
+    end
+end
+
 always @(posedge clk_sys) begin
     cart_req_q <= cart_req;
-    if (cart_req && !cart_req_q && !cart_gpio && !cart_rnw)
+    cart_ff_hold <= |cart_ff_hold_count;
+    if (cart_req && !cart_req_q && !cart_gpio && !cart_rnw) begin
         cart_ff_hold_count <= {26{1'b1}};
-    else if (cart_ff_hold)
+        cart_ff_hold       <= 1'b1;
+    end else if (|cart_ff_hold_count)
         cart_ff_hold_count <= cart_ff_hold_count - 1'b1;
 end
 
@@ -1776,6 +1809,7 @@ end
 // ---- Interact menu config registers (clk_74a domain) ----
 reg [1:0] ff_mode = 0;    // 0 = Hold, 1 = Toggle, 2 = Disabled
 reg force_rtc = 0;        // 0 = Off, 1 = Force enable RTC/GPIO
+reg cart_protect = 0;     // 1 = never write to the cartridge's save chip
 reg [1:0] turbo_mode = 0; // 0 = Disabled, 1 = Turbo A, 2 = Turbo B
 reg ff_video_stable = 1'b1; // 0 = Classic FF, 1 = wait for complete rendered lines
 reg [1:0] ff_speed = 2'd2;  // 0 = Unlimited, 1 = 1.5x, 2 = 2x, 3 = 3x
@@ -1795,6 +1829,7 @@ always @(posedge clk_74a) begin
         32'hF0000000: reset_counter <= 14'd8000;  // ~108 us at 74.25 MHz
         32'h80: ff_mode        <= bridge_wr_data[1:0];
         32'h84: force_rtc      <= bridge_wr_data[0];
+        32'h9C: cart_protect   <= bridge_wr_data[0];
         32'h88: turbo_mode     <= bridge_wr_data[1:0];
         32'h8C: ff_video_stable <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
@@ -1809,6 +1844,7 @@ wire [1:0] ff_mode_s;
 synch_3 #(.WIDTH(2)) ff_mode_sync(ff_mode, ff_mode_s, clk_sys);
 
 synch_3 force_rtc_sync(force_rtc, force_rtc_s, clk_sys);
+synch_3 cart_protect_sync(cart_protect, cart_protect_s, clk_sys);
 
 wire [1:0] turbo_mode_s;
 synch_3 #(.WIDTH(2)) turbo_mode_sync(turbo_mode, turbo_mode_s, clk_sys);
@@ -1851,8 +1887,8 @@ video_adapter video_out (
     .lock_enable( video_lock_en ),
     .shade_mode ( color_mode_vid ),
 
-    .load_on    ( cart_boot_wait ),
-    .load_err   ( cart_copy_done & ~cart_copy_ok ),
+    .load_on    ( cart_boot_wait | cart_mismatch ),
+    .load_err   ( (cart_copy_done & ~cart_copy_ok) | cart_mismatch ),
     .load_prog  ( cart_copy_addr[24:17] ),
 
     .video_rgb  ( video_rgb ),
@@ -2136,6 +2172,8 @@ gba_top #(
     .cart_rnw            ( cart_rnw ),
     .cart_sram           ( cart_sram ),
     .cart_gpio           ( cart_gpio ),
+    .cart_id             ( cart_id ),
+    .cart_mismatch       ( cart_mismatch ),
     .cart_addr           ( cart_addr ),
     .cart_wdata          ( cart_wdata ),
     .cart_done           ( cart_done ),
