@@ -66,6 +66,7 @@ output  reg             osnotify_inmenu,
 // Bit 15 is not in the APF documentation; Pocket OS sets it for a Game Boy
 // Advance Game Pak and leaves it clear for Game Boy cartridges.
 output  reg             osnotify_cart_play,
+output  reg             osnotify_cart_sel,   // the user picked Play Cartridge, whatever is in the slot
 
 output  reg             savestate_start,        // core should detect rising edge on this,
 input   wire            savestate_start_ack,    // and then assert ack for at least 1 cycle
@@ -182,6 +183,7 @@ initial begin
     savestate_load <= 0;
     osnotify_inmenu <= 0;
     osnotify_cart_play <= 0;
+    osnotify_cart_sel <= 0;
     
     status_setup_done_queue <= 0;
 end
@@ -407,6 +409,7 @@ always @(posedge clk) begin
             if(!reset_n) begin
                 osnotify_cart_play <= host_20[24] & host_20[16] & host_20[15] &
                                       (host_20[7:0] == 8'h00);
+                osnotify_cart_sel  <= host_20[24];
             end
             hstate <= ST_DONE_OK;
         end

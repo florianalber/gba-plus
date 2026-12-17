@@ -1363,6 +1363,7 @@ synch_3 s_core_reset(core_reset, core_reset_s, clk_sys);
 // GBA is still in reset. During play the memory mux sends the game's accesses
 // to the save window and to 0x0D... (EEPROM) straight to the cartridge.
 wire        osnotify_cart_play;
+wire        osnotify_cart_sel;
 wire        cart_enable = cart_play_s & reset_n_s & pll_core_locked;
 wire        cart_copy_done;
 wire        cart_copy_ok;
@@ -1374,9 +1375,16 @@ wire [23:0] cart_addr;
 wire [15:0] cart_wdata, cart_rdata;
 wire        cart_wr_ready = ~sdram_wr_pending & ~ss_sdram_wr_req;
 assign      cart_copy_wr  = cart_wr_valid & cart_wr_ready;
-wire        cart_boot_wait = cart_play_s & ~(cart_copy_done & cart_copy_ok);
+// Play Cartridge was picked, but the host reports no powered GBA Game Pak
+// (empty slot, Game Boy cartridge, adapter). Nothing is loaded then, so the
+// GBA stays in reset and the display shows a yellow bar instead of a BIOS
+// that waits for a ROM that never comes.
+wire        cart_sel_s;
+wire        cart_nopak     = cart_sel_s & ~cart_play_s;
+wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok)) | cart_nopak;
 
 synch_3 s_cart_play(osnotify_cart_play, cart_play_s, clk_sys);
+synch_3 s_cart_sel(osnotify_cart_sel, cart_sel_s, clk_sys);
 
 cart_bus cart (
     .clk        ( clk_sys ),
@@ -1721,6 +1729,7 @@ core_bridge_cmd icb (
 
     .osnotify_inmenu        ( osnotify_inmenu ),
     .osnotify_cart_play     ( osnotify_cart_play ),
+    .osnotify_cart_sel      ( osnotify_cart_sel ),
 
     .datatable_addr         ( datatable_addr ),
     .datatable_wren         ( datatable_wren ),
@@ -1888,7 +1897,8 @@ video_adapter video_out (
     .shade_mode ( color_mode_vid ),
 
     .load_on    ( cart_boot_wait | cart_mismatch ),
-    .load_err   ( (cart_copy_done & ~cart_copy_ok) | cart_mismatch ),
+    .load_err   ( (cart_copy_done & ~cart_copy_ok) | cart_mismatch | cart_nopak ),
+    .load_warn  ( cart_nopak ),
     .load_prog  ( cart_copy_addr[24:17] ),
 
     .video_rgb  ( video_rgb ),

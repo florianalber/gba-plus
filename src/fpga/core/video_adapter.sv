@@ -44,6 +44,7 @@ module video_adapter (
     // black while a cartridge is being copied. Red full-width bar on error.
     input  wire        load_on,
     input  wire        load_err,
+    input  wire        load_warn,     // with load_err: yellow instead of red (no GBA Game Pak reported)
     input  wire [7:0]  load_prog,     // bar length in pixels
 
     // Video output to APF scaler (clk_vid domain)
@@ -190,11 +191,14 @@ module video_adapter (
     reg [1:0] load_on_sync  = 2'b00;
     (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
     reg [1:0] load_err_sync = 2'b00;
+    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
+    reg [1:0] load_warn_sync = 2'b00;
     reg [7:0] load_prog_vid = 8'd0;
     reg       load_bar      = 1'b0;
     always @(posedge clk_vid) begin
         load_on_sync  <= {load_on_sync[0], load_on};
         load_err_sync <= {load_err_sync[0], load_err};
+        load_warn_sync <= {load_warn_sync[0], load_warn};
         if (h_count == 0)
             load_prog_vid <= load_prog;
         // same clock as the framebuffer read, so it lines up with pixel_read
@@ -203,7 +207,8 @@ module video_adapter (
     end
     wire [14:0] pixel_shown = !load_on_sync[1] ? pixel_read :
                               !load_bar        ? 15'h0000 :
-                              load_err_sync[1] ? 15'h7C00 : 15'h7FFF;
+                              !load_err_sync[1] ? 15'h7FFF :
+                              load_warn_sync[1] ? 15'h7FE0 : 15'h7C00;
 
     // === Color correction (clk_vid domain) ===
     // Free-running pipeline with a fixed latency of SHADE_LAT clocks. In
