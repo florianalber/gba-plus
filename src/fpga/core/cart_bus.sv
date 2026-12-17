@@ -26,6 +26,11 @@
 // points behind the last driven block. A Game Pak that mirrors its ROM or
 // keeps driving the bus is copied in full, which only costs time.
 //
+// Reference: BitBird GBA by kewalker (https://github.com/kewalker/gba-core)
+// showed the ROM copy approach on the Pocket. The guard and strobe times
+// below are its ROM reader's (8 and 20 cycles at 74.25 MHz) rescaled to
+// this clock. No source text of that core is used here. See NOTICE.
+//
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 

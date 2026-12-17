@@ -26,3 +26,7 @@ Download `GBAPlus-<tag>.zip` below and merge its `Cores/` and `Platforms/` folde
 ## Please report
 
 Open an [issue](https://github.com/florianalber/gba-plus/issues) with: game and region, original or reproduction cartridge, save type if you know it, Pocket firmware, how long loading took, and what happened (did it boot, did the old save load, did a new save survive a restart).
+
+## Credits
+
+Cartridge play follows the approach of [BitBird GBA](https://github.com/kewalker/gba-core) by kewalker, which was the reference for this work. See the README and NOTICE for what was taken from it and what is separate.

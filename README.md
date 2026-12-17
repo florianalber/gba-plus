@@ -148,6 +148,15 @@ GBA Plus exists because of the work of others:
   changes here follow its later releases.
 - [MiSTer GBA](https://github.com/MiSTer-devel/GBA_MiSTer) by Robert Peip
   (FPGAzumSpass) and contributors: the GBA core itself.
+- [BitBird GBA](https://github.com/kewalker/gba-core) by kewalker: the
+  reference for cartridge play. It showed that Play Cartridge works on the
+  Pocket by copying the ROM from the Game Pak into memory before the game
+  starts. GBA Plus follows that approach and took from its source the
+  `cartridge_adapter` value, the reading of the host's cartridge notice
+  (including the undocumented Game Pak bit) and the bus timing its ROM reader
+  uses, rescaled to this core's clock. The cartridge RTL here is written
+  separately and handles saves differently: the game talks to the save chip in
+  the cartridge directly instead of importing the save and writing it back.
 - [Analogue openFPGA](https://www.analogue.co/developer),
   [analogue-pocket-utils](https://github.com/agg23/analogue-pocket-utils) and
   [budude2/openfpga-GBC](https://github.com/budude2/openfpga-GBC).

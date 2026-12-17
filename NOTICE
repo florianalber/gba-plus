@@ -21,6 +21,19 @@ Source lineage retained for copyright and license compliance:
 - K3V GBA RTC, save-path, PSRAM, validation, packaging, artwork, and build
   changes begin with release v0.1.0.
 
+- Cartridge play (src/fpga/core/cart_bus.sv and its integration) was written
+  for GBA Plus with BitBird GBA by kewalker as the reference:
+  https://github.com/kewalker/gba-core (GPL-3.0-only), release 0.5.0.
+  No source text of that core is included. Taken from studying it: the
+  approach of copying the Game Pak ROM into SDRAM before the game starts,
+  the core.json cartridge_adapter value 0x41010000, the interpretation of
+  host command 0x00B1 including the undocumented Game Pak bit 15, the
+  open-bus property used to find the end of the ROM, and the bus guard and
+  strobe times of its ROM reader (8 and 20 cycles at 74.25 MHz, here 11 and
+  27 cycles at 100.66 MHz). Passing save, EEPROM and GPIO accesses through
+  to the cartridge during play, the write protection, the cartridge check in
+  save states and the loading bar are GBA Plus's own.
+
 Additional incorporated work includes Analogue's openFPGA framework, Intel/
 Altera generated IP, analogue-pocket-utils-derived integration patterns,
 OpenGateware audio/filter components, and other contributors identified in
