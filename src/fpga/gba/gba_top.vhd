@@ -44,6 +44,7 @@ entity gba_top is
       cart_req              : out    std_logic;
       cart_rnw              : out    std_logic;
       cart_sram             : out    std_logic;
+      cart_gpio             : out    std_logic;                    -- the access is a GPIO register (0x080000C4..C9), not a save
       cart_addr             : out    std_logic_vector(23 downto 0);
       cart_wdata            : out    std_logic_vector(15 downto 0);
       cart_done             : in     std_logic := '0';
@@ -665,6 +666,7 @@ begin
       cart_req             => cart_req,
       cart_rnw             => cart_rnw,
       cart_sram            => cart_sram,
+      cart_gpio            => cart_gpio,
       cart_addr            => cart_addr,
       cart_wdata           => cart_wdata,
       cart_done            => cart_done,

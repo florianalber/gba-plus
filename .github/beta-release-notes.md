@@ -16,7 +16,7 @@ Download `GBAPlus-<tag>.zip` below and merge its `Cores/` and `Platforms/` folde
 
 - Rewind, Memories, fast forward and Color Correction work as with a ROM file. Fast forward pauses for a moment while the game saves.
 - SRAM, Flash and EEPROM saves go to the cartridge.
-- The cartridge's own clock, solar sensor, gyro and rumble are not used. Clock games run on the core's clock.
+- The cartridge's own clock, solar sensor, gyro and rumble are driven by the game directly, like the save chip. This is new and untested on hardware.
 - No loading screen yet. If the screen stays black, the cartridge was not read: clean the contacts and try again.
 - Sleep and wake with a cartridge is untested.
 

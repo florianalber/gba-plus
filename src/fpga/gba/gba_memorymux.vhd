@@ -120,6 +120,7 @@ entity gba_memorymux is
       cart_req             : out    std_logic := '0';
       cart_rnw             : out    std_logic := '1';
       cart_sram            : out    std_logic := '0';
+      cart_gpio            : out    std_logic := '0';
       cart_addr            : out    std_logic_vector(23 downto 0) := (others => '0');
       cart_wdata           : out    std_logic_vector(15 downto 0) := (others => '0');
       cart_done            : in     std_logic := '0';
@@ -183,6 +184,7 @@ architecture arch of gba_memorymux is
    signal gb_on_1            : std_logic := '0';
    
    signal cart_sram_i        : std_logic := '0';
+   signal cart_gpio_rd       : std_logic := '0'; -- Game Pak GPIO read-enable (0x80000C8 bit 0) as last written
    signal adr_save           : std_logic_vector(gbbusadr_bits-1 downto 0);
    signal acc_save           : std_logic_vector(1 downto 0);
    signal Dout_save          : std_logic_vector(31 downto 0) := (others => '0');
@@ -570,7 +572,18 @@ begin
                            if (unsigned(adr_save(24 downto 2)) >= unsigned(MaxPakAddr)) then
                               state       <= READAFTERPAK;
                            -- GPIO registers only replace ROM data once the game sets the read-enable bit (0x80000C8 bit 0)
-                           elsif (specialmodule = '1' and GPIO_readable = '1' and unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C8#) then
+                           -- With a Game Pak in the slot the registers live on the cartridge
+                           -- (clock, solar sensor, gyro), so readable ones are fetched from there.
+                           elsif (cart_live = '1' and cart_gpio_rd = '1' and unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C9#) then
+                              mem_bus_done <= '0';
+                              cache_read_enable <= '0';
+                              cart_req    <= '1';
+                              cart_rnw    <= '1';
+                              cart_sram_i <= '0';
+                              cart_gpio   <= '1';
+                              cart_addr   <= adr_save(24 downto 1);
+                              state       <= CART_WAIT;
+                           elsif (cart_live = '0' and specialmodule = '1' and GPIO_readable = '1' and unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C8#) then
                               state             <= READ_GPIO;
                               mem_bus_done <= '0';
                               cache_read_enable <= '0';
@@ -595,6 +608,7 @@ begin
                               cart_req   <= '1';
                               cart_rnw   <= '1';
                               cart_sram_i <= '0';
+                              cart_gpio  <= '0';
                               cart_addr  <= adr_save(24 downto 1);
                               state      <= CART_WAIT;
                            else
@@ -606,6 +620,7 @@ begin
                               cart_req   <= '1';
                               cart_rnw   <= '1';
                               cart_sram_i <= '1';
+                              cart_gpio  <= '0';
                               cart_addr  <= x"00" & adr_save(15 downto 2) & (adr_save(1 downto 0) or bus_lowbits);
                               state      <= CART_WAIT;
                               if (acc_save = ACCESS_16BIT and (adr_save(0) or bus_lowbits(0)) = '1') then
@@ -659,7 +674,23 @@ begin
                         when x"8" =>
                            mem_bus_done <= '1';
                            state        <= IDLE;
-                           if (specialmodule = '1') then
+                           if (cart_live = '1') then
+                              -- GPIO writes go to the cartridge. A 32 bit write only
+                              -- reaches the register it addresses.
+                              if (unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C9# and adr_save(0) = '0') then
+                                 mem_bus_done <= '0';
+                                 cart_req    <= '1';
+                                 cart_rnw    <= '0';
+                                 cart_sram_i <= '0';
+                                 cart_gpio   <= '1';
+                                 cart_addr   <= adr_save(24 downto 1);
+                                 cart_wdata  <= Dout_save(15 downto 0);
+                                 state       <= CART_WAIT;
+                                 if (adr_save(3 downto 0) = x"8") then
+                                    cart_gpio_rd <= Dout_save(0);
+                                 end if;
+                              end if;
+                           elsif (specialmodule = '1') then
                               if (unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C8#) then
                                  GPIO_writeEna <= '1';
                                  GPIO_addr     <= std_logic_vector(to_unsigned(to_integer(unsigned(adr_save(3 downto 1))) - 4 / 2, 2));
@@ -672,6 +703,7 @@ begin
                               cart_req   <= '1';
                               cart_rnw   <= '0';
                               cart_sram_i <= '0';
+                              cart_gpio  <= '0';
                               cart_addr  <= adr_save(24 downto 1);
                               cart_wdata <= Dout_save(15 downto 0);
                               state      <= CART_WAIT;
@@ -683,6 +715,7 @@ begin
                               cart_req   <= '1';
                               cart_rnw   <= '0';
                               cart_sram_i <= '1';
+                              cart_gpio  <= '0';
                               cart_addr  <= x"00" & adr_save(15 downto 2) & (adr_save(1 downto 0) or bus_lowbits);
                               cart_wdata <= x"00" & Dout_save(7 downto 0);
                               state      <= CART_WAIT;
@@ -1521,6 +1554,7 @@ begin
          
          if (reset = '1') then
             cart_req <= '0';
+            cart_gpio_rd <= '0';
          end if;
       
       end if;

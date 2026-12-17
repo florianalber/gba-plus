@@ -1367,7 +1367,7 @@ wire        cart_enable = cart_play_s & reset_n_s & pll_core_locked;
 wire        cart_copy_done;
 wire        cart_copy_ok;
 wire        cart_wr_valid;
-wire        cart_req, cart_rnw, cart_sram, cart_done;
+wire        cart_req, cart_rnw, cart_sram, cart_gpio, cart_done;
 wire [23:0] cart_addr;
 wire [15:0] cart_wdata, cart_rdata;
 wire        cart_wr_ready = ~sdram_wr_pending & ~ss_sdram_wr_req;
@@ -1419,7 +1419,7 @@ wire       cart_ff_hold = |cart_ff_hold_count;
 reg        cart_req_q = 1'b0;
 always @(posedge clk_sys) begin
     cart_req_q <= cart_req;
-    if (cart_req && !cart_req_q && (!cart_rnw || cart_ff_hold))
+    if (cart_req && !cart_req_q && !cart_gpio && (!cart_rnw || cart_ff_hold))
         cart_ff_hold_count <= {26{1'b1}};
     else if (cart_ff_hold)
         cart_ff_hold_count <= cart_ff_hold_count - 1'b1;
@@ -2128,6 +2128,7 @@ gba_top #(
     .cart_req            ( cart_req ),
     .cart_rnw            ( cart_rnw ),
     .cart_sram           ( cart_sram ),
+    .cart_gpio           ( cart_gpio ),
     .cart_addr           ( cart_addr ),
     .cart_wdata          ( cart_wdata ),
     .cart_done           ( cart_done ),
