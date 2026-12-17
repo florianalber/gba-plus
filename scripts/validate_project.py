@@ -63,8 +63,10 @@ def validate_core(root: Path) -> None:
     version = metadata.get("version")
     if not isinstance(version, str) or SEMVER.fullmatch(version) is None:
         raise ValueError(f"core version must be semantic x.y.z, found {version!r}")
-    if core["framework"]["hardware"].get("cartridge_adapter") != -1:
-        raise ValueError("unused cartridge adapter must remain powered off (-1)")
+    # Play Cartridge: cart power on (bit 30), "Play Cartridge" in the asset
+    # browser (bit 24), and refuse it when an adapter is fitted (bit 16, ID 0).
+    if core["framework"]["hardware"].get("cartridge_adapter") != "0x41010000":
+        raise ValueError('cartridge_adapter must be "0x41010000" (Play Cartridge)')
     icon = (core_root / "icon.bin").read_bytes()
     if len(icon) != ICON_BYTES:
         raise ValueError(f"icon.bin is {len(icon)} bytes, expected {ICON_BYTES}")

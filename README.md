@@ -59,7 +59,7 @@ Compared with K3V GBA v0.1.5:
 3. Put your ROMs and `gba_bios.bin` in `/Assets/gba/common/`.
 
 GBA Plus installs next to other GBA cores and shares their ROM, BIOS and save
-folders. It needs Pocket firmware 1.1 or newer; the display modes need 2.0.
+folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 
 ## Controls and settings
 

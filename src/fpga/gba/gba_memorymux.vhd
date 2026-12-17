@@ -115,6 +115,16 @@ entity gba_memorymux is
       GPIO_writeEna        : out    std_logic := '0';
       GPIO_addr            : out    std_logic_vector(1 downto 0);
       
+      -- Game Pak in the slot: save window and 0x0D... go to the real cartridge
+      cart_live            : in     std_logic := '0';
+      cart_req             : out    std_logic := '0';
+      cart_rnw             : out    std_logic := '1';
+      cart_sram            : out    std_logic := '0';
+      cart_addr            : out    std_logic_vector(23 downto 0) := (others => '0');
+      cart_wdata           : out    std_logic_vector(15 downto 0) := (others => '0');
+      cart_done            : in     std_logic := '0';
+      cart_rdata           : in     std_logic_vector(15 downto 0) := (others => '0');
+      
       tilt                 : in     std_logic;
       AnalogTiltX          : in     signed(7 downto 0);
       AnalogTiltY          : in     signed(7 downto 0);
@@ -148,6 +158,7 @@ architecture arch of gba_memorymux is
       READ_UNREADABLE,
       ROTATE,
       READ_GPIO,
+      CART_WAIT,
       WRITE_WRAMLARGE,
       WRITE_WRAMSMALL,
       WRITE_REG,
@@ -171,6 +182,7 @@ architecture arch of gba_memorymux is
    
    signal gb_on_1            : std_logic := '0';
    
+   signal cart_sram_i        : std_logic := '0';
    signal adr_save           : std_logic_vector(gbbusadr_bits-1 downto 0);
    signal acc_save           : std_logic_vector(1 downto 0);
    signal Dout_save          : std_logic_vector(31 downto 0) := (others => '0');
@@ -284,6 +296,8 @@ begin
    -- Expose the full memory sequencer state so the Pocket-side save unloader
    -- can wait for queued flash program/sector/chip erase writes to drain.  In
    -- particular, FLASH_WRITEBLOCK remains non-IDLE across the whole block.
+   cart_sram <= cart_sram_i;
+
    memory_idle <= '1' when state = IDLE and mem_bus_ena = '0' else '0';
 
    settle <= '1' when registersettle = '1' or (new_cycles_valid = '1' and dma_soon = '1') else '0';
@@ -577,10 +591,29 @@ begin
                            end if;
 
                         when x"D" =>
-                           state            <= EEPROMREAD;
+                           if (cart_live = '1') then
+                              cart_req   <= '1';
+                              cart_rnw   <= '1';
+                              cart_sram_i <= '0';
+                              cart_addr  <= adr_save(24 downto 1);
+                              state      <= CART_WAIT;
+                           else
+                              state            <= EEPROMREAD;
+                           end if;
 
                         when x"E" | x"F" =>
-                           if (SramFlashEnable = '1') then
+                           if (cart_live = '1') then
+                              cart_req   <= '1';
+                              cart_rnw   <= '1';
+                              cart_sram_i <= '1';
+                              cart_addr  <= x"00" & adr_save(15 downto 2) & (adr_save(1 downto 0) or bus_lowbits);
+                              state      <= CART_WAIT;
+                              if (acc_save = ACCESS_16BIT and (adr_save(0) or bus_lowbits(0)) = '1') then
+                                 return_rotate        <= "01";
+                              else
+                                 return_rotate        <= "00";
+                              end if;
+                           elsif (SramFlashEnable = '1') then
                               state                <= FLASHREAD;
                               adr_save(1 downto 0) <= adr_save(1 downto 0) or bus_lowbits;
                               if (acc_save = ACCESS_16BIT and (adr_save(0) or bus_lowbits(0)) = '1') then
@@ -634,8 +667,28 @@ begin
                               end if;
                            end if;
 
-                        when x"D" => state <= EEPROMWRITE;
-                        when x"E" | x"F" => state <= FLASHSRAMWRITEDECIDE1; adr_save(1 downto 0) <= adr_save(1 downto 0) or bus_lowbits;
+                        when x"D" =>
+                           if (cart_live = '1') then
+                              cart_req   <= '1';
+                              cart_rnw   <= '0';
+                              cart_sram_i <= '0';
+                              cart_addr  <= adr_save(24 downto 1);
+                              cart_wdata <= Dout_save(15 downto 0);
+                              state      <= CART_WAIT;
+                           else
+                              state <= EEPROMWRITE;
+                           end if;
+                        when x"E" | x"F" =>
+                           if (cart_live = '1') then
+                              cart_req   <= '1';
+                              cart_rnw   <= '0';
+                              cart_sram_i <= '1';
+                              cart_addr  <= x"00" & adr_save(15 downto 2) & (adr_save(1 downto 0) or bus_lowbits);
+                              cart_wdata <= x"00" & Dout_save(7 downto 0);
+                              state      <= CART_WAIT;
+                           else
+                              state <= FLASHSRAMWRITEDECIDE1; adr_save(1 downto 0) <= adr_save(1 downto 0) or bus_lowbits;
+                           end if;
                         when others => mem_bus_done <= '1'; state <= IDLE;
                      end case;
 
@@ -911,6 +964,24 @@ begin
                   mem_bus_done <= '1';
                   mem_bus_din    <= x"0000000" & GPIO_Din;
                   state <= IDLE;
+               end if;
+               
+            -- The request stays up until the cartridge bus answers. A reset
+            -- in between drops it, and the bus then finishes without a done.
+            when CART_WAIT =>
+               if (cart_done = '1') then
+                  cart_req <= '0';
+                  if (read_operation = '1') then
+                     if (cart_sram_i = '1') then
+                        rotate_data <= cart_rdata(7 downto 0) & cart_rdata(7 downto 0) & cart_rdata(7 downto 0) & cart_rdata(7 downto 0);
+                     else
+                        rotate_data <= cart_rdata & cart_rdata;
+                     end if;
+                     state        <= ROTATE;
+                  else
+                     mem_bus_done <= '1';
+                     state        <= IDLE;
+                  end if;
                end if;
                
             
@@ -1447,6 +1518,10 @@ begin
                end if;
                
          end case;
+         
+         if (reset = '1') then
+            cart_req <= '0';
+         end if;
       
       end if;
    end process;

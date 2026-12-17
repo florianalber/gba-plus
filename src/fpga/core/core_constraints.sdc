@@ -204,6 +204,20 @@ set_false_path -to [get_ports { \
   scal_vid[*] scal_vs \
 }]
 
+# Game Pak slot (Play Cartridge): cart_bus holds every address, data and
+# strobe level for at least T_GUARD clocks (about 110 ns) around each edge and
+# samples read data at the end of a strobe of 270 ns or more, so pin-to-pin
+# skew of a few nanoseconds does not matter.
+set_false_path -from [get_ports { \
+  cart_tran_bank1[*] cart_tran_bank2[*] cart_tran_bank3[*] \
+}]
+
+set_false_path -to [get_ports { \
+  cart_tran_bank0[*] cart_tran_bank1[*] cart_tran_bank2[*] cart_tran_bank3[*] \
+  cart_tran_bank1_dir cart_tran_bank2_dir cart_tran_bank3_dir \
+  cart_tran_pin30 cart_tran_pin30_dir cart_pin30_pwroff_reset \
+}]
+
 # Multicycle path for SDRAM read capture:
 # With ~248° phase (6831 ps), the sdram_clk edge is ~6.8 ns after sys_clk.
 # The next sys_clk edge is only ~3.1 ns later (9934 - 6831 ps), which is

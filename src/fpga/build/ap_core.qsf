@@ -858,6 +858,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../core/save_type_detector.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_quirks.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/rtc_persistence.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/reset_drain_gate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/save_state_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/rewind_ctrl.sv
 
