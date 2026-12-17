@@ -1848,6 +1848,10 @@ video_adapter video_out (
     .lock_enable( video_lock_en ),
     .shade_mode ( color_mode_vid ),
 
+    .load_on    ( cart_boot_wait ),
+    .load_err   ( cart_copy_done & ~cart_copy_ok ),
+    .load_prog  ( cart_copy_addr[24:17] ),
+
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),
     .video_vs   ( video_vs ),

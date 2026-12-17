@@ -17,9 +17,9 @@ Download `GBAPlus-<tag>.zip` below and merge its `Cores/` and `Platforms/` folde
 - Rewind, Memories, fast forward and Color Correction work as with a ROM file. Fast forward pauses for a moment while the game saves.
 - SRAM, Flash and EEPROM saves go to the cartridge.
 - The cartridge's own clock, solar sensor, gyro and rumble are driven by the game directly, like the save chip. This is new and untested on hardware.
-- No loading screen yet. If the screen stays black, the cartridge was not read: clean the contacts and try again.
+- While the cartridge is copied, a white bar grows at the bottom of the screen. Its full width stands for 32 MB, so small games start with a short bar. A red bar means the cartridge was not read: clean the contacts and try again.
 - Sleep and wake with a cartridge is untested.
 
 ## Please report
 
-Open an [issue](https://github.com/florianalber/gba-plus/issues) with: game and region, original or reproduction cartridge, save type if you know it, Pocket firmware, how long the black screen lasted, and what happened (did it boot, did the old save load, did a new save survive a restart).
+Open an [issue](https://github.com/florianalber/gba-plus/issues) with: game and region, original or reproduction cartridge, save type if you know it, Pocket firmware, how long loading took, and what happened (did it boot, did the old save load, did a new save survive a restart).

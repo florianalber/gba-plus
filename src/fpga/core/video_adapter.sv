@@ -40,6 +40,12 @@ module video_adapter (
     // Color correction mode (clk_vid domain): 0 = off, 1..4 = modes
     input  wire [2:0]  shade_mode,
 
+    // Loading display (clk_sys domain): replaces the picture by a bar on
+    // black while a cartridge is being copied. Red full-width bar on error.
+    input  wire        load_on,
+    input  wire        load_err,
+    input  wire [7:0]  load_prog,     // bar length in pixels
+
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
     output reg         video_de,
@@ -177,6 +183,28 @@ module video_adapter (
             pixel_read <= framebuffer[read_addr];
     end
 
+    // === Loading display ===
+    // load_prog only ever grows slowly and a torn sample shows for one
+    // frame at most, so it is sampled without a handshake.
+    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
+    reg [1:0] load_on_sync  = 2'b00;
+    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
+    reg [1:0] load_err_sync = 2'b00;
+    reg [7:0] load_prog_vid = 8'd0;
+    reg       load_bar      = 1'b0;
+    always @(posedge clk_vid) begin
+        load_on_sync  <= {load_on_sync[0], load_on};
+        load_err_sync <= {load_err_sync[0], load_err};
+        if (h_count == 0)
+            load_prog_vid <= load_prog;
+        // same clock as the framebuffer read, so it lines up with pixel_read
+        load_bar <= (v_count[7:2] == 6'd39) &&                 // lines 156..159
+                    (load_err_sync[1] || h_count[7:0] <= (load_prog_vid | 8'h07));
+    end
+    wire [14:0] pixel_shown = !load_on_sync[1] ? pixel_read :
+                              !load_bar        ? 15'h0000 :
+                              load_err_sync[1] ? 15'h7C00 : 15'h7FFF;
+
     // === Color correction (clk_vid domain) ===
     // Free-running pipeline with a fixed latency of SHADE_LAT clocks. In
     // mode 0 it passes the raw color through, expanded to 6 bits/channel.
@@ -193,7 +221,7 @@ module video_adapter (
         .pixel_in_2x    ( 0 ),
         .pixel_in_y     ( 0 ),
         .pixel_in_addr  ( 0 ),
-        .pixel_in_data  ( pixel_read ),
+        .pixel_in_data  ( pixel_shown ),
         .pixel_in_we    ( 1'b0 ),
         .pixel_out_x    ( ),
         .pixel_out_2x   ( ),
