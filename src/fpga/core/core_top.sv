@@ -1412,14 +1412,17 @@ cart_bus cart (
 );
 
 // The save chip erases and programs in real time, but the game counts its
-// timeouts in emulated time. Hold fast-forward off from a write to the
-// cartridge until the game has left it alone for about 0.67 s.
+// timeouts in emulated time. Hold fast-forward off for about 0.67 s after
+// each write to the save chip. The same window keeps save states (sleep,
+// Memories) and rewind away: a state is never taken or loaded in the middle
+// of a Flash or EEPROM command sequence, so a game that wakes up on a chip
+// that lost power in between does not continue half a sequence.
 reg [25:0] cart_ff_hold_count = 26'd0;
 wire       cart_ff_hold = |cart_ff_hold_count;
 reg        cart_req_q = 1'b0;
 always @(posedge clk_sys) begin
     cart_req_q <= cart_req;
-    if (cart_req && !cart_req_q && !cart_gpio && (!cart_rnw || cart_ff_hold))
+    if (cart_req && !cart_req_q && !cart_gpio && !cart_rnw)
         cart_ff_hold_count <= {26{1'b1}};
     else if (cart_ff_hold)
         cart_ff_hold_count <= cart_ff_hold_count - 1'b1;
@@ -1998,8 +2001,8 @@ wire [63:0] rw_dout;
 // write, and it may be busy with a rewind snapshot.
 reg         apf_save_pend = 0;
 reg         apf_load_pend = 0;
-wire        gba_save = rw_save | (apf_save_pend & ~rw_owner);
-wire        gba_load = rw_load | (apf_load_pend & ~rw_owner);
+wire        gba_save = rw_save | (apf_save_pend & ~rw_owner & ~cart_ff_hold);
+wire        gba_load = rw_load | (apf_load_pend & ~rw_owner & ~cart_ff_hold);
 always @(posedge clk_sys) begin
     if (ss_save) apf_save_pend <= 1;
     else if (ss_busy && !rw_owner) apf_save_pend <= 0;
@@ -2022,7 +2025,7 @@ rewind_ctrl rewind (
     .rate        ( rewind_rate_eff ),
     .frame_end   ( pixel_out_we && pixel_out_addr == 16'd38399 ),
     .button      ( rewind_button ),
-    .ctrl_idle   ( ss_ctrl_idle & ~apf_save_pend & ~apf_load_pend ),
+    .ctrl_idle   ( ss_ctrl_idle & ~apf_save_pend & ~apf_load_pend & ~cart_ff_hold ),
     .core_paused ( ss_loading | save_unload_pause | reset_gba ),
 
     .rw_save     ( rw_save ),
