@@ -132,7 +132,7 @@ python3 scripts/run_tests.py   # regressions
 A successful build creates `dist/florianalber.GBAPlus_<version>.zip` with
 SHA-256 and provenance sidecars. Every push is built in GitHub Actions and has
 to pass the regressions, a clean Quartus compile without critical warnings,
-non-negative timing slack in all corners, and a resource budget of 17,900 ALMs
+non-negative timing slack in all corners, and a resource budget of 18,050 ALMs
 and 281 M10K blocks. Releases are cut by the `Release` workflow, which takes
 its notes from [CHANGELOG.md](CHANGELOG.md). [AUDIT_REPORT.md](AUDIT_REPORT.md)
 documents the K3V engineering audit this fork builds on.
