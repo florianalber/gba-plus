@@ -63,6 +63,25 @@ def main() -> int:
             if result.returncode != 0 or "CART BUS PASS" not in result.stdout:
                 print(result.stderr, file=sys.stderr)
                 raise RuntimeError(f"case {name} failed")
+        for name, flash in (("save-import-sram", 0), ("save-import-flash-128k", 1)):
+            output = build_dir / f"{name}.vvp"
+            run(
+                [
+                    iverilog, "-g2012", "-Wall", "-s", "tb_cart_save_import",
+                    "-P", f"tb_cart_save_import.FLASH={flash}",
+                    "-o", str(output),
+                    str(REPO_ROOT / "src/fpga/core/cart_bus.sv"),
+                    str(REPO_ROOT / "src/fpga/core/cart_save_import.sv"),
+                    str(TEST_DIR / "tb_cart_save_import.sv"),
+                ]
+            )
+            result = subprocess.run(
+                [vvp, str(output)], cwd=REPO_ROOT, capture_output=True, text=True
+            )
+            print(result.stdout, end="")
+            if result.returncode != 0 or "SAVE IMPORT PASS" not in result.stdout:
+                print(result.stderr, file=sys.stderr)
+                raise RuntimeError(f"case {name} failed")
     finally:
         shutil.rmtree(build_dir, ignore_errors=True)
     print("Game Pak bus regressions passed.")

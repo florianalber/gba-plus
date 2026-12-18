@@ -289,6 +289,12 @@ assign port_tran_sd_dir = serial_sd_dir;
 //   Die 0 (ce0_n): EWRAM — 256 KB at offset 0x00000 - 0x3FFFF
 //   Die 1 (ce1_n): Cart saves — 128 KB at offset 0x00000 - 0x1FFFF
 
+// Cartridge save backup, driven further down.
+wire        imp_wr;
+wire [15:0] imp_wr_addr, imp_wr_data;
+wire        backup_phase;       // save is imported; snapshot and file write run
+wire [31:0] bk_bridge_rd_data;
+
 wire        psram_busy;
 wire        psram_read_avail;
 wire [15:0] psram_data_out;
@@ -769,13 +775,13 @@ wire        clear_client_idle = (clr_state == CLR_IDLE) && !clr_wr;
 // Pocket issues 0x0010 before a nonvolatile flush.  Do not authorize that
 // flush merely because the boot image exists: the reset must have crossed into
 // clk_sys and every PSRAM client must be idle before the first bridge read.
-wire        save_export_quiescent_sys = !reset_n_s && reset_drain_quiesced && save_load_finalized &&
+wire        save_export_quiescent_sys = ((!reset_n_s && reset_drain_quiesced) || backup_phase) && save_load_finalized &&
     !save_loader_busy && !save_loader_grant && !psram_busy &&
     !snapshot_source_pending && clear_client_idle && bus_client_idle;
 // Keep start stable throughout copy/verify. Individual PSRAM launches remain
 // gated by save_export_quiescent_sys; transient busy must not reset the snapshot.
 assign save_snapshot_start = save_mem_ready && save_load_finalized &&
-    !save_load_failed && !reset_n_s;
+    !save_load_failed && (!reset_n_s || backup_phase);
 wire        cart_export_ready_sys = save_snapshot_ready &&
     !save_snapshot_failed && save_export_quiescent_sys;
 wire        rtc_export_ready_sys = rtc_init_done && save_export_quiescent_sys;
@@ -858,6 +864,15 @@ always @(*) begin
         psram_bank_sel   = 1;  // die 1
         psram_addr       = {6'b0, clr_addr[15:0]}; // word addr
         psram_data_in    = 16'hFFFF;
+        psram_write_high = 1;
+        psram_write_low  = 1;
+    end else if (imp_wr) begin
+        // Cartridge save import → die 1
+        psram_write_en   = 1;
+        psram_read_en    = 0;
+        psram_bank_sel   = 1;
+        psram_addr       = {6'b0, imp_wr_addr};
+        psram_data_in    = imp_wr_data;
         psram_write_high = 1;
         psram_write_low  = 1;
     end else if (snapshot_source_accept) begin
@@ -1371,7 +1386,7 @@ synch_3 s_core_reset(core_reset, core_reset_s, clk_sys);
 wire        osnotify_cart_play;
 wire        osnotify_cart_sel;
 wire [4:0]  osnotify_cart_raw;
-wire [7:0]  cart_hdr_b2;
+wire [31:0] cart_game_code;
 wire        cart_enable = cart_play_s & reset_n_s & pll_core_locked;
 wire        cart_copy_done;
 wire        cart_copy_ok;
@@ -1391,7 +1406,16 @@ wire        cart_sel_s;
 // The same holds when the host loaded no ROM and did not announce a Game Pak
 // either, whatever its notice said.
 wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) & ~cart_play_s;
-wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok)) | cart_nopak;
+// The game starts once the save chip has been read and written to a file on
+// the SD card. DIAGNOSTIC: a failed backup keeps the loading screen up.
+wire        backup_done_sys;
+wire        backup_ok_sys;
+wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys & backup_ok_sys)) | cart_nopak;
+wire        imp_req, imp_rnw, imp_finished;
+wire [15:0] imp_addr;
+wire [7:0]  imp_wdata;
+wire        imp_start  = cart_play_s & cart_copy_done & cart_copy_ok & save_mem_ready & reset_n_s;
+wire        imp_active = imp_start & ~imp_finished;
 
 synch_3 s_cart_play(osnotify_cart_play, cart_play_s, clk_sys);
 synch_3 s_cart_sel(osnotify_cart_sel, cart_sel_s, clk_sys);
@@ -1405,18 +1429,19 @@ cart_bus cart (
     .copy_done  ( cart_copy_done ),
     .copy_ok    ( cart_copy_ok ),
     .cart_id    ( cart_id ),
-    .hdr_b2     ( cart_hdr_b2 ),
+    .game_code  ( cart_game_code ),
     .wr_valid   ( cart_wr_valid ),
     .wr_ready   ( cart_wr_ready ),
     .wr_addr    ( cart_copy_addr ),
     .wr_data    ( cart_copy_data ),
     .rom_end    ( cart_rom_end ),
 
-    .req        ( cart_req & cart_req_q ),      // one clock late: cart_block is valid
-    .rnw        ( cart_rnw | cart_block ),
-    .sram       ( cart_sram ),
-    .addr       ( cart_addr ),
-    .wdata      ( cart_wdata ),
+    // the save import owns the bus before the game starts
+    .req        ( imp_active ? imp_req : (cart_req & cart_req_q) ),  // one clock late: cart_block is valid
+    .rnw        ( imp_active ? imp_rnw : (cart_rnw | cart_block) ),
+    .sram       ( imp_active | cart_sram ),
+    .addr       ( imp_active ? {8'd0, imp_addr} : cart_addr ),
+    .wdata      ( imp_active ? {8'd0, imp_wdata} : cart_wdata ),
     .done       ( cart_done ),
     .rdata      ( cart_rdata ),
 
@@ -1431,6 +1456,68 @@ cart_bus cart (
     .rd_n       ( cart_rd_n ),
     .wr_n       ( cart_wr_n ),
     .pins_on    ( cart_pins_on )
+);
+
+// ---- Cartridge save backup ----
+// After the ROM copy the save chip is read into the save RAM, the export path
+// takes its verified snapshot, and the Pocket is asked to write that snapshot
+// to a file on the SD card. The save RAM is otherwise unused with a Game Pak.
+cart_save_import save_import (
+    .clk      ( clk_sys ),
+    .start    ( imp_start ),
+    .flash_1m ( det_flash_1m ),
+    .req      ( imp_req ),
+    .rnw      ( imp_rnw ),
+    .addr     ( imp_addr ),
+    .wdata    ( imp_wdata ),
+    .done     ( cart_done ),
+    .rdata    ( cart_rdata[7:0] ),
+    .wr       ( imp_wr ),
+    .wr_addr  ( imp_wr_addr ),
+    .wr_data  ( imp_wr_data ),
+    .wr_idle  ( bus_client_idle && clear_client_idle && !psram_busy &&
+                !snapshot_source_pending && !save_loader_wr && !save_loader_grant ),
+    .finished ( imp_finished )
+);
+
+wire bk_start_74, bk_finished_74, bk_finished_s, bk_failed_74, bk_failed_s;
+wire bk_cmd_open, bk_cmd_write, bk_cmd_done;
+wire [2:0] bk_cmd_err;
+wire [3:0] bk_diag_74;
+reg  backup_done_r = 1'b0;
+reg  backup_fail_r = 1'b0;      // cart_backup drops its own flag with start
+assign backup_done_sys = backup_done_r;
+assign backup_ok_sys   = ~backup_fail_r;
+assign backup_phase    = imp_start & imp_finished & ~backup_done_r;
+always @(posedge clk_sys) begin
+    if (!imp_start) begin
+        backup_done_r <= 1'b0;
+        backup_fail_r <= 1'b0;
+    end else if (bk_finished_s && !backup_done_r) begin
+        backup_done_r <= 1'b1;
+        backup_fail_r <= bk_failed_s;
+    end
+end
+synch_3 s_bk_start(backup_phase, bk_start_74, clk_74a);
+synch_3 s_bk_finished(bk_finished_74, bk_finished_s, clk_sys);
+synch_3 s_bk_failed(bk_failed_74, bk_failed_s, clk_sys);
+
+cart_backup backup (
+    .clk            ( clk_74a ),
+    .start          ( bk_start_74 & save_snapshot_ready_74 ),
+    .title          ( cart_game_code ),
+    .checksum       ( {2'b00, cart_id} ),
+    .ring           ( rtc_epoch_seconds[18:16] ),
+    .bytes          ( flash_1m_s ? 18'h2_0000 : 18'h1_0000 ),
+    .finished       ( bk_finished_74 ),
+    .failed         ( bk_failed_74 ),
+    .diag           ( bk_diag_74 ),
+    .bridge_addr    ( bridge_addr ),
+    .bridge_rd_data ( bk_bridge_rd_data ),
+    .cmd_open       ( bk_cmd_open ),
+    .cmd_write      ( bk_cmd_write ),
+    .cmd_done       ( bk_cmd_done ),
+    .cmd_err        ( bk_cmd_err )
 );
 
 // The save chip erases and programs in real time, but the game counts its
@@ -1746,7 +1833,13 @@ core_bridge_cmd icb (
     .datatable_addr         ( datatable_addr ),
     .datatable_wren         ( datatable_wren ),
     .datatable_data         ( datatable_data ),
-    .datatable_q            ( datatable_q )
+    .datatable_q            ( datatable_q ),
+
+    .target_openfile        ( bk_cmd_open ),
+    .target_write           ( bk_cmd_write ),
+    .target_length          ( flash_1m_s ? 32'h0002_0000 : 32'h0001_0000 ),
+    .target_done            ( bk_cmd_done ),
+    .target_err             ( bk_cmd_err )
 
 );
 
@@ -1759,6 +1852,7 @@ wire [31:0] ss_bridge_rd_data;
 
 always @(*) begin
     casex (bridge_addr)
+    32'h28xxxxxx: bridge_rd_data <= bk_bridge_rd_data;
     32'h2xxxxxxx: bridge_rd_data <= save_read_bridge_data;
     32'h4xxxxxxx: bridge_rd_data <= ss_bridge_rd_data;
     32'hF8xxxxxx: bridge_rd_data <= cmd_bridge_rd_data;
@@ -1908,8 +2002,12 @@ video_adapter video_out (
                    cart_play_s, dataslot_allcomplete_s, cart_copy_done, cart_copy_ok,
                    save_mem_ready, ~(rtc_required_sys & ~rtc_init_done), ~reset_gba,
                    cart_rom_end[25:22],                     // ROM size found, in 4 MiB steps
-                   cart_hdr_b2} ),                          // header byte 0xB2 as read, 0x96 expected
-    .load_err   ( (cart_copy_done & ~cart_copy_ok) | cart_mismatch | cart_nopak ),
+                   imp_finished,                            // save chip read into the save RAM
+                   save_snapshot_ready,                     // export snapshot of it is ready
+                   backup_done_r,                           // backup attempt has ended
+                   ~backup_fail_r,                          // ... without an error
+                   bk_diag_74} ),                           // on error: 1 = during the write, then the result code
+    .load_err   ( (cart_copy_done & ~cart_copy_ok) | cart_mismatch | cart_nopak | backup_fail_r ),
     .load_warn  ( cart_nopak ),
     .load_prog  ( cart_copy_addr[24:17] ),
 
