@@ -19,8 +19,8 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
   - Fast forward always renders complete lines (the former "Stable");
     **Fast Forward Render** is gone.
 - A Pocket that still holds a removed option falls back to a remaining one:
-  "Disabled" to Hold, "Unlimited" to 2x, any color curve to On. A stored
-  "1.5x" becomes 0.5x, so check **Fast Forward Speed** once after updating.
+  "Disabled" to Hold, any color curve to On. **Fast Forward Speed** starts
+  at 2x again after updating.
 
 ### Removed
 

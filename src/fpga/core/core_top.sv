@@ -1689,7 +1689,10 @@ end
 // correction has one curve (GBA 2.2).
 reg ff_toggle = 0;          // 0 = Hold, 1 = Toggle
 reg force_rtc = 0;          // 0 = Off, 1 = Force enable RTC/GPIO
-reg [1:0] ff_speed = 2'd2;  // 1 = 0.5x (slow motion), 2 = 2x, 3 = 3x
+// Every list in interact.json numbers its options 0, 1, 2 in menu order, so
+// an option's value equals its position and it does not matter which of the
+// two the Pocket takes "defaultval" (or a stored setting) to be.
+reg [1:0] ff_speed = 2'd1;  // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg color_on = 1'b0;        // 0 = Off, 1 = GBA 2.2
 
 
@@ -1704,11 +1707,12 @@ always @(posedge clk_74a) begin
         casex (bridge_addr)
         32'hF0000000: reset_counter <= 14'd8000;  // ~108 us at 74.25 MHz
         // Values a Pocket may still hold from the longer v0.2.0 lists fall
-        // back to a remaining option: Mode "Disabled" (2) -> Hold, Speed
-        // "Unlimited" (0) -> 2x, any former color curve -> On.
+        // back to a remaining option: Mode "Disabled" (2) -> Hold, any former
+        // color curve -> On. Fast Forward Speed has a new interact id, so its
+        // stored value is dropped and the default (2x) applies.
         32'h80: ff_toggle      <= (bridge_wr_data[1:0] == 2'd1);
         32'h84: force_rtc      <= bridge_wr_data[0];
-        32'h90: ff_speed       <= (bridge_wr_data[1:0] == 2'd0) ? 2'd2 : bridge_wr_data[1:0];
+        32'h90: ff_speed       <= bridge_wr_data[1:0];
         32'h98: color_on       <= (bridge_wr_data[2:0] != 3'd0);
         endcase
     end
