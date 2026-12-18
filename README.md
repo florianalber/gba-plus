@@ -29,14 +29,14 @@ Compared with K3V GBA v0.1.5:
 
 | Change | What you get |
 | --- | --- |
-| Rewind | Hold X to step back through the last 15 seconds (4 snapshots per second). Selectable: 15, 31 or 62 seconds, or off. |
-| Throttled fast forward | **Fast Forward Speed**: Unlimited, 1.5x, 2x (default) or 3x. |
+| Rewind | Hold X to step back through the last 15 seconds (4 snapshots per second). Always on. |
+| Throttled fast forward and slow motion | **Fast Forward Speed**: 2x (default), 3x, or 0.5x slow motion on the same button. |
 | Phase-locked video | The output raster is locked to the GBA's frame, which removes up to one frame of random input lag. |
 | Save protection on exit | Quitting a game while it is still writing its save no longer leaves a half-erased flash sector in the save file. |
 | EWRAM write fix | Byte writes to work RAM no longer read the word back first. Fixes the warbling audio in Golden Sun. |
 | SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
-| Color Correction | Menu setting with GBA 2.2, GBA 1.6, NDS 1.6 and VBA 1.4 curves. Works with every display mode and on the Dock. |
+| Color Correction | Menu setting that applies a GBA screen curve (gamma 2.2). Works with every display mode and on the Dock. |
 | Force RTC (ROM Hacks) | K3V's RTC override, renamed so it is clear what it is for. |
 
 ## What was removed
@@ -65,22 +65,21 @@ folders. It needs Pocket firmware 1.1 or newer; the display modes need 2.0.
 
 | Button | Function |
 | --- | --- |
-| Y | Fast forward (hold or toggle) |
-| X | Rewind (hold), or turbo if Button Turbo is on |
+| Y | Fast forward or slow motion (hold or toggle) |
+| X | Rewind (hold) |
 
 | Setting | Options (default first) |
 | --- | --- |
-| Fast Forward Mode | Hold, Toggle, Disabled |
-| Fast Forward Speed | 2x, Unlimited, 1.5x, 3x |
-| Fast Forward Render | Stable, Fastest (may tear) |
-| Rewind (X Button) | Smooth 15 s, Medium 31 s, Coarse 62 s, Off |
-| Button Turbo | Disabled, Turbo A, Turbo B |
-| Color Correction | Off, GBA 2.2, GBA 1.6, NDS 1.6, VBA 1.4 |
+| Fast Forward Mode | Hold, Toggle |
+| Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
+| Color Correction | Off, On |
 | Force RTC (ROM Hacks) | Off, On |
 
 Notes:
 
-- Rewind and Button Turbo share X. While Button Turbo is on, rewind is off.
+- The menu is short on purpose. Rewind is always on, and there is no button
+  turbo.
+- Slow motion is silent, like fast forward.
 - Rewind keeps its history in memory only. It is gone after you quit the game.
 - Leave Color Correction off when you use the Pocket's "Original GBA LCD"
   display modes. Those already correct the colors, and both together correct
@@ -105,10 +104,9 @@ versions.
 
 ## Known limitations
 
-- No link cable (see above), and fast forward is silent.
+- No link cable (see above), and fast forward and slow motion are silent.
 - Fast-forward speed depends on how much each game uses slow cartridge memory;
-  not every game reaches 3x or more.
-- The Fastest render mode can tear because there is no spare framebuffer.
+  not every game reaches 3x.
 - 64 MiB GBA Video cartridges are not supported.
 - Solar, gyro, tilt and rumble cartridges are not supported.
 
