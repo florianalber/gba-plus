@@ -1179,6 +1179,12 @@ always @(posedge clk_sys) begin
     else if (rom_loader_wr)
         last_rom_byte_addr <= rom_loader_addr[25:0];
 end
+// No ROM word has arrived at all: nothing to run.
+reg rom_any = 1'b0;
+always @(posedge clk_sys) begin
+    if (~pll_core_locked)   rom_any <= 1'b0;
+    else if (rom_loader_wr) rom_any <= 1'b1;
+end
 // Forward declarations; the Game Pak bus is instantiated with the GBA reset.
 wire        cart_play_s;            // Play Cartridge with a powered GBA Game Pak
 wire [25:0] cart_rom_end;
@@ -1364,6 +1370,8 @@ synch_3 s_core_reset(core_reset, core_reset_s, clk_sys);
 // to the save window and to 0x0D... (EEPROM) straight to the cartridge.
 wire        osnotify_cart_play;
 wire        osnotify_cart_sel;
+wire [4:0]  osnotify_cart_raw;
+wire [7:0]  cart_hdr_b2;
 wire        cart_enable = cart_play_s & reset_n_s & pll_core_locked;
 wire        cart_copy_done;
 wire        cart_copy_ok;
@@ -1380,7 +1388,9 @@ assign      cart_copy_wr  = cart_wr_valid & cart_wr_ready;
 // GBA stays in reset and the display shows a yellow bar instead of a BIOS
 // that waits for a ROM that never comes.
 wire        cart_sel_s;
-wire        cart_nopak     = cart_sel_s & ~cart_play_s;
+// The same holds when the host loaded no ROM and did not announce a Game Pak
+// either, whatever its notice said.
+wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) & ~cart_play_s;
 wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok)) | cart_nopak;
 
 synch_3 s_cart_play(osnotify_cart_play, cart_play_s, clk_sys);
@@ -1395,6 +1405,7 @@ cart_bus cart (
     .copy_done  ( cart_copy_done ),
     .copy_ok    ( cart_copy_ok ),
     .cart_id    ( cart_id ),
+    .hdr_b2     ( cart_hdr_b2 ),
     .wr_valid   ( cart_wr_valid ),
     .wr_ready   ( cart_wr_ready ),
     .wr_addr    ( cart_copy_addr ),
@@ -1730,6 +1741,7 @@ core_bridge_cmd icb (
     .osnotify_inmenu        ( osnotify_inmenu ),
     .osnotify_cart_play     ( osnotify_cart_play ),
     .osnotify_cart_sel      ( osnotify_cart_sel ),
+    .osnotify_cart_raw      ( osnotify_cart_raw ),
 
     .datatable_addr         ( datatable_addr ),
     .datatable_wren         ( datatable_wren ),
@@ -1896,7 +1908,14 @@ video_adapter video_out (
     .lock_enable( video_lock_en ),
     .shade_mode ( color_mode_vid ),
 
-    .load_on    ( cart_boot_wait | cart_mismatch ),
+    // Diagnostic build: the cells also show while the GBA is in reset for
+    // any other reason, so a ROM file that does not start is covered too.
+    .load_on    ( cart_boot_wait | cart_mismatch | reset_gba ),
+    .load_diag  ( {osnotify_cart_raw,                       // seen, picked, power, GBA pak, adapter 0
+                   cart_play_s, dataslot_allcomplete_s, cart_copy_done, cart_copy_ok,
+                   save_mem_ready, ~(rtc_required_sys & ~rtc_init_done), ~reset_gba,
+                   cart_rom_end[25:22],                     // ROM size found, in 4 MiB steps
+                   cart_hdr_b2} ),                          // header byte 0xB2 as read, 0x96 expected
     .load_err   ( (cart_copy_done & ~cart_copy_ok) | cart_mismatch | cart_nopak ),
     .load_warn  ( cart_nopak ),
     .load_prog  ( cart_copy_addr[24:17] ),

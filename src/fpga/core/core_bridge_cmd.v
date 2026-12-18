@@ -67,6 +67,7 @@ output  reg             osnotify_inmenu,
 // Advance Game Pak and leaves it clear for Game Boy cartridges.
 output  reg             osnotify_cart_play,
 output  reg             osnotify_cart_sel,   // the user picked Play Cartridge, whatever is in the slot
+output  reg     [4:0]   osnotify_cart_raw,   // diagnostic: {seen, [24], [16], [15], adapter == 0} of the last notice
 
 output  reg             savestate_start,        // core should detect rising edge on this,
 input   wire            savestate_start_ack,    // and then assert ack for at least 1 cycle
@@ -184,6 +185,7 @@ initial begin
     osnotify_inmenu <= 0;
     osnotify_cart_play <= 0;
     osnotify_cart_sel <= 0;
+    osnotify_cart_raw <= 0;
     
     status_setup_done_queue <= 0;
 end
@@ -406,6 +408,7 @@ always @(posedge clk) begin
         end
         16'h00B1: begin
             // OS Notify: Cartridge Adapter
+            osnotify_cart_raw <= {1'b1, host_20[24], host_20[16], host_20[15], host_20[7:0] == 8'h00};
             if(!reset_n) begin
                 osnotify_cart_play <= host_20[24] & host_20[16] & host_20[15] &
                                       (host_20[7:0] == 8'h00);

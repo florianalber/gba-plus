@@ -46,6 +46,7 @@ module video_adapter (
     input  wire        load_err,
     input  wire        load_warn,     // with load_err: yellow instead of red (no GBA Game Pak reported)
     input  wire [7:0]  load_prog,     // bar length in pixels
+    input  wire [23:0] load_diag,     // diagnostic cells above the bar, bit 23 leftmost: green = 1, red = 0
 
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
@@ -195,6 +196,8 @@ module video_adapter (
     reg [1:0] load_warn_sync = 2'b00;
     reg [7:0] load_prog_vid = 8'd0;
     reg       load_bar      = 1'b0;
+    reg       load_cell     = 1'b0;
+    reg       load_cell_on  = 1'b0;
     always @(posedge clk_vid) begin
         load_on_sync  <= {load_on_sync[0], load_on};
         load_err_sync <= {load_err_sync[0], load_err};
@@ -202,10 +205,14 @@ module video_adapter (
         if (h_count == 0)
             load_prog_vid <= load_prog;
         // same clock as the framebuffer read, so it lines up with pixel_read
+        // 24 cells of 8 pixels in lines 136..143, one pixel gap between cells
+        load_cell    <= (v_count[7:3] == 5'd17) && (h_count[7:3] < 5'd24) && (h_count[2:0] != 3'd7);
+        load_cell_on <= load_diag[5'd23 - h_count[7:3]];
         load_bar <= (v_count[7:2] == 6'd39) &&                 // lines 156..159
                     (load_err_sync[1] || h_count[7:0] <= (load_prog_vid | 8'h07));
     end
     wire [14:0] pixel_shown = !load_on_sync[1] ? pixel_read :
+                              load_cell        ? (load_cell_on ? 15'h03E0 : 15'h7C00) :
                               !load_bar        ? 15'h0000 :
                               !load_err_sync[1] ? 15'h7FFF :
                               load_warn_sync[1] ? 15'h7FE0 : 15'h7C00;
