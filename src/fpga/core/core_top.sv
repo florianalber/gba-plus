@@ -303,8 +303,6 @@ wire        imp_wr;
 wire [15:0] imp_wr_addr, imp_wr_data;
 wire        backup_phase;       // save is imported; snapshot and file write run
 wire [31:0] bk_bridge_rd_data;
-`else
-wire        backup_phase = 1'b0;
 `endif
 
 wire        psram_busy;
@@ -813,13 +811,24 @@ wire        clear_client_idle = (clr_state == CLR_IDLE) && !clr_wr;
 // Pocket issues 0x0010 before a nonvolatile flush.  Do not authorize that
 // flush merely because the boot image exists: the reset must have crossed into
 // clk_sys and every PSRAM client must be idle before the first bridge read.
+`ifndef MEAS_BACKUP
+wire        save_export_quiescent_sys = !reset_n_s && reset_drain_quiesced && save_load_finalized &&
+    !save_loader_busy && !save_loader_grant && !psram_busy &&
+    !snapshot_source_pending && clear_client_idle && bus_client_idle;
+`else
 wire        save_export_quiescent_sys = ((!reset_n_s && reset_drain_quiesced) || backup_phase) && save_load_finalized &&
     !save_loader_busy && !save_loader_grant && !psram_busy &&
     !snapshot_source_pending && clear_client_idle && bus_client_idle;
+`endif
 // Keep start stable throughout copy/verify. Individual PSRAM launches remain
 // gated by save_export_quiescent_sys; transient busy must not reset the snapshot.
+`ifndef MEAS_BACKUP
+assign save_snapshot_start = save_mem_ready && save_load_finalized &&
+    !save_load_failed && !reset_n_s;
+`else
 assign save_snapshot_start = save_mem_ready && save_load_finalized &&
     !save_load_failed && (!reset_n_s || backup_phase);
+`endif
 wire        cart_export_ready_sys = save_snapshot_ready &&
     !save_snapshot_failed && save_export_quiescent_sys;
 wire        rtc_export_ready_sys = rtc_init_done && save_export_quiescent_sys;
