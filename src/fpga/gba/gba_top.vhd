@@ -25,7 +25,7 @@ entity gba_top is
       GBA_on                : in     std_logic;  -- switching from off to on = reset
       GBA_lockspeed         : in     std_logic;  -- 1 = 100% speed, 0 = max speed
       GBA_stable_ff_video   : in     std_logic;  -- 1 = hold HBlank in fast forward until drawer is idle
-      GBA_ff_speed          : in     std_logic_vector(1 downto 0) := "10"; -- speed while GBA_lockspeed = 0: 01 = 0.5x (slow motion), 11 = 3x, otherwise 2x
+      GBA_ff_speed          : in     std_logic_vector(1 downto 0) := "01"; -- speed while GBA_lockspeed = 0: 00 = 0.5x (slow motion), 01 = 2x, otherwise 3x
       GBA_cputurbo          : in     std_logic;  -- 1 = cpu free running, all other 16 mhz
       GBA_flash_1m          : in     std_logic;  -- 1 when string "FLASH1M_V" is anywhere in gamepak
       CyclePrecalc          : in     std_logic_vector(15 downto 0); -- 100 seems to be ok to keep fullspeed for all games
@@ -971,9 +971,9 @@ begin
    pace_active    <= '1';
    pace_div_limit <= 2            when (GBA_lockspeed = '1' and rewind_catchup = '1') else
                      SPEEDDIV - 1 when GBA_lockspeed = '1'  else
-                     SLOWDIV - 1  when GBA_ff_speed = "01" else
-                     1            when GBA_ff_speed = "11" else
-                     2;
+                     SLOWDIV - 1  when GBA_ff_speed = "00" else
+                     2            when GBA_ff_speed = "01" else
+                     1;
 
    process (clk100)
       variable new_cycles_ahead : integer range 0 to 1023;

@@ -32,25 +32,25 @@
       },
       {
         "name": "Fast Forward Speed",
-        "id": 27,
+        "id": 31,
         "type": "list",
         "enabled": true,
         "address": "0x90",
         "persist": true,
         "writeonly": true,
-        "defaultval": 2,
+        "defaultval": 1,
         "options": [
           {
             "name": "0.5x (Slow Motion)",
-            "value": 1
+            "value": 0
           },
           {
             "name": "2x",
-            "value": 2
+            "value": 1
           },
           {
             "name": "3x",
-            "value": 3
+            "value": 2
           }
         ]
       },
