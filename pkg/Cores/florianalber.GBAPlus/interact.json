@@ -27,54 +27,6 @@
           {
             "name": "Toggle",
             "value": 1
-          },
-          {
-            "name": "Disabled",
-            "value": 2
-          }
-        ]
-      },
-      {
-        "name": "Button Turbo",
-        "id": 25,
-        "type": "list",
-        "enabled": true,
-        "address": "0x88",
-        "persist": true,
-        "writeonly": true,
-        "defaultval": 0,
-        "options": [
-          {
-            "name": "Disabled",
-            "value": 0
-          },
-          {
-            "name": "Turbo A Button",
-            "value": 1
-          },
-          {
-            "name": "Turbo B Button",
-            "value": 2
-          }
-        ]
-      },
-      {
-        "name": "Fast Forward Render",
-        "id": 26,
-        "type": "list",
-        "enabled": true,
-        "address": "0x8C",
-        "persist": true,
-        "writeonly": true,
-        "defaultval": 1,
-        "options": [
-          {
-            "name": "Fastest",
-            "value": 0
-          },
-          {
-            "name": "Stable",
-            "value": 1
           }
         ]
       },
@@ -89,11 +41,7 @@
         "defaultval": 2,
         "options": [
           {
-            "name": "Unlimited",
-            "value": 0
-          },
-          {
-            "name": "1.5x",
+            "name": "0.5x (Slow Motion)",
             "value": 1
           },
           {
@@ -102,34 +50,6 @@
           },
           {
             "name": "3x",
-            "value": 3
-          }
-        ]
-      },
-      {
-        "name": "Rewind (X Button)",
-        "id": 28,
-        "type": "list",
-        "enabled": true,
-        "address": "0x94",
-        "persist": true,
-        "writeonly": true,
-        "defaultval": 3,
-        "options": [
-          {
-            "name": "Off",
-            "value": 0
-          },
-          {
-            "name": "Coarse, 62 s back",
-            "value": 1
-          },
-          {
-            "name": "Medium, 31 s back",
-            "value": 2
-          },
-          {
-            "name": "Smooth, 15 s back",
             "value": 3
           }
         ]
@@ -149,20 +69,8 @@
             "value": 0
           },
           {
-            "name": "GBA 2.2",
+            "name": "On",
             "value": 1
-          },
-          {
-            "name": "GBA 1.6",
-            "value": 2
-          },
-          {
-            "name": "NDS 1.6",
-            "value": 3
-          },
-          {
-            "name": "VBA 1.4",
-            "value": 4
           }
         ]
       },
