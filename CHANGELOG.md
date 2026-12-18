@@ -2,6 +2,30 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
+## Unreleased
+
+### Added
+
+- **Slow motion.** **Fast Forward Speed** has a new 0.5x option. It uses the
+  fast-forward button and is silent, like fast forward.
+
+### Changed
+
+- The settings menu is down from eight entries to five.
+  - **Fast Forward Mode** is Hold or Toggle. "Disabled" is gone.
+  - **Fast Forward Speed** is 0.5x, 2x or 3x. "Unlimited" and "1.5x" are gone.
+  - **Color Correction** is Off or On, with the former "GBA 2.2" curve.
+  - Rewind is always on at 15 seconds; its setting is gone.
+  - Fast forward always renders complete lines (the former "Stable");
+    **Fast Forward Render** is gone.
+- A Pocket that still holds a removed option falls back to a remaining one:
+  "Disabled" to Hold, "Unlimited" to 2x, any color curve to On. A stored
+  "1.5x" becomes 0.5x, so check **Fast Forward Speed** once after updating.
+
+### Removed
+
+- **Button Turbo.** X is now rewind only.
+
 ## v0.2.0
 
 First public release of GBA Plus, a fork of

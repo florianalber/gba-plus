@@ -1828,14 +1828,15 @@ end
 
 
 // ---- Interact menu config registers (clk_74a domain) ----
-reg [1:0] ff_mode = 0;    // 0 = Hold, 1 = Toggle, 2 = Disabled
-reg force_rtc = 0;        // 0 = Off, 1 = Force enable RTC/GPIO
-reg cart_protect = 0;     // 1 = never write to the cartridge's save chip
-reg [1:0] turbo_mode = 0; // 0 = Disabled, 1 = Turbo A, 2 = Turbo B
-reg ff_video_stable = 1'b1; // 0 = Classic FF, 1 = wait for complete rendered lines
-reg [1:0] ff_speed = 2'd2;  // 0 = Unlimited, 1 = 1.5x, 2 = 2x, 3 = 3x
-reg [1:0] rewind_rate = 2'd3; // 0 = Off, 1/2/3 = snapshot every 1 / 0.5 / 0.25 s (X button, only while Button Turbo is Disabled)
-reg [2:0] color_mode = 3'd0;  // 0 = Off, 1 = GBA 2.2, 2 = GBA 1.6, 3 = NDS 1.6, 4 = VBA 1.4
+// The menu is kept short on purpose. Fixed instead of selectable: fast-forward
+// rendering waits for complete lines ("Stable"), rewind is always on with a
+// snapshot every 0.25 s (15 s back), there is no button turbo, and color
+// correction has one curve (GBA 2.2).
+reg ff_toggle = 0;          // 0 = Hold, 1 = Toggle
+reg force_rtc = 0;          // 0 = Off, 1 = Force enable RTC/GPIO
+reg [1:0] ff_speed = 2'd2;  // 1 = 0.5x (slow motion), 2 = 2x, 3 = 3x
+reg color_on = 1'b0;        // 0 = Off, 1 = GBA 2.2
+reg cart_protect = 0;       // 1 = never write to the cartridge's save chip
 
 
 reg [13:0] reset_counter = 0;
@@ -1848,40 +1849,32 @@ always @(posedge clk_74a) begin
     if (bridge_wr) begin
         casex (bridge_addr)
         32'hF0000000: reset_counter <= 14'd8000;  // ~108 us at 74.25 MHz
-        32'h80: ff_mode        <= bridge_wr_data[1:0];
+        // Values a Pocket may still hold from the longer v0.2.0 lists fall
+        // back to a remaining option: Mode "Disabled" (2) -> Hold, Speed
+        // "Unlimited" (0) -> 2x, any former color curve -> On.
+        32'h80: ff_toggle      <= (bridge_wr_data[1:0] == 2'd1);
         32'h84: force_rtc      <= bridge_wr_data[0];
         32'h9C: cart_protect   <= bridge_wr_data[0];
-        32'h88: turbo_mode     <= bridge_wr_data[1:0];
-        32'h8C: ff_video_stable <= bridge_wr_data[0];
-        32'h90: ff_speed       <= bridge_wr_data[1:0];
-        32'h94: rewind_rate    <= bridge_wr_data[1:0];
-        32'h98: color_mode     <= (bridge_wr_data <= 32'd4) ? bridge_wr_data[2:0] : 3'd0;
+        32'h90: ff_speed       <= (bridge_wr_data[1:0] == 2'd0) ? 2'd2 : bridge_wr_data[1:0];
+        32'h98: color_on       <= (bridge_wr_data[2:0] != 3'd0);
         endcase
     end
 end
 
 // ---- CDC: menu config → clk_sys ----
-wire [1:0] ff_mode_s;
-synch_3 #(.WIDTH(2)) ff_mode_sync(ff_mode, ff_mode_s, clk_sys);
+wire ff_toggle_s;
+synch_3 ff_toggle_sync(ff_toggle, ff_toggle_s, clk_sys);
 
 synch_3 force_rtc_sync(force_rtc, force_rtc_s, clk_sys);
 synch_3 cart_protect_sync(cart_protect, cart_protect_s, clk_sys);
 
-wire [1:0] turbo_mode_s;
-synch_3 #(.WIDTH(2)) turbo_mode_sync(turbo_mode, turbo_mode_s, clk_sys);
-
-wire ff_video_stable_s;
-synch_3 ff_video_stable_sync(ff_video_stable, ff_video_stable_s, clk_sys);
-
 wire [1:0] ff_speed_s;
 synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
 
-wire [1:0] rewind_rate_s;
-synch_3 #(.WIDTH(2)) rewind_rate_sync(rewind_rate, rewind_rate_s, clk_sys);
-
 // Color correction runs in the video clock domain (see video_adapter.sv)
-wire [2:0] color_mode_vid;
-synch_3 #(.WIDTH(3)) color_mode_vid_sync(color_mode, color_mode_vid, clk_vid);
+wire color_on_vid;
+synch_3 color_on_vid_sync(color_on, color_on_vid, clk_vid);
+wire [2:0] color_mode_vid = {2'b00, color_on_vid};   // 0 = Off, 1 = GBA 2.2
 
 // ============================================================
 // Section 4: Video Output — framebuffer + raster scan
@@ -1975,27 +1968,15 @@ synch_3 #(.WIDTH(32)) cont1_sync (
 // Pocket cont1_key is also active-high, so no inversion needed
 // Pocket bitmap: [0]=up [1]=down [2]=left [3]=right [4]=A [5]=B [6]=X [7]=Y [8]=L1 [9]=R1 [14]=sel [15]=start
 
-// X button (bit 6) — Turbo, not a GBA button
-wire x_button = cont1_key_s[6];
-
-// Turbo: free-running counter, bit[20] toggles at ~48 Hz → ~24 presses/sec
-reg [20:0] turbo_counter = 0;
-always @(posedge clk_sys)
-    turbo_counter <= turbo_counter + 1'd1;
-
-wire turbo_pulse = turbo_counter[20];
-wire turbo_a = (turbo_mode_s == 2'd1) && x_button && turbo_pulse;
-wire turbo_b = (turbo_mode_s == 2'd2) && x_button && turbo_pulse;
-
-// Rewind shares the X button with Button Turbo. Turbo keeps the button when
-// it is enabled; rewind (capture included) is then off.
-wire [1:0] rewind_rate_eff = (turbo_mode_s == 2'd0) ? rewind_rate_s : 2'd0;
-wire rewind_button = x_button;
+// X button (bit 6) — Rewind, not a GBA button. Always on, a snapshot every
+// 0.25 s (rate 3), 15 s back.
+wire [1:0] rewind_rate_eff = 2'd3;
+wire rewind_button = cont1_key_s[6];
 wire rewind_active;          // stepping back: pad ignored, audio muted
 wire pad_on = ~rewind_active;
 
-wire key_a      = (cont1_key_s[4] | turbo_a) & pad_on;
-wire key_b      = (cont1_key_s[5] | turbo_b) & pad_on;
+wire key_a      = cont1_key_s[4] & pad_on;
+wire key_b      = cont1_key_s[5] & pad_on;
 wire key_select = cont1_key_s[14] & pad_on;
 wire key_start  = cont1_key_s[15] & pad_on;
 wire key_up     = cont1_key_s[0] & pad_on;
@@ -2008,7 +1989,7 @@ wire key_l      = cont1_key_s[8] & pad_on;
 // Y button (bit 7) — Fast Forward, not a GBA button
 // Hold mode: active while button pressed
 // Toggle mode: press toggles on/off
-// Disabled mode: fast forward button does nothing
+// The same button and modes serve the 0.5x slow motion speed.
 wire ff_button = cont1_key_s[7];
 
 reg ff_button_prev = 0;
@@ -2021,10 +2002,9 @@ always @(posedge clk_sys) begin
         ff_toggle_state <= ~ff_toggle_state;
 end
 
-wire fast_forward = cart_ff_hold         ? 1'b0 :            // cartridge is saving
-                    (ff_mode_s == 2'd2) ? 1'b0 :            // Disabled
-                    (ff_mode_s == 2'd1) ? ff_toggle_state :  // Toggle
-                    ff_button;                               // Hold (default)
+wire fast_forward = cart_ff_hold ? 1'b0 :            // cartridge is saving
+                    ff_toggle_s  ? ff_toggle_state : // Toggle
+                    ff_button;                       // Hold (default)
 
 // Raster phase lock follows the GPU only at 1x; during fast-forward the GPU
 // frame rate differs from the output and steering would just chase it.
@@ -2185,7 +2165,7 @@ gba_top #(
     // Settings
     .GBA_on              ( ~reset_gba ),
     .GBA_lockspeed       ( ~fast_forward ),
-    .GBA_stable_ff_video ( ff_video_stable_s ),
+    .GBA_stable_ff_video ( 1'b1 ),
     .GBA_ff_speed        ( ff_speed_s ),
     .GBA_cputurbo        ( 1'b0 ),
     .GBA_flash_1m        ( det_flash_1m ),
