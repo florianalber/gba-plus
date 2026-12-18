@@ -25,7 +25,7 @@ entity gba_top is
       GBA_on                : in     std_logic;  -- switching from off to on = reset
       GBA_lockspeed         : in     std_logic;  -- 1 = 100% speed, 0 = max speed
       GBA_stable_ff_video   : in     std_logic;  -- 1 = hold HBlank in fast forward until drawer is idle
-      GBA_ff_speed          : in     std_logic_vector(1 downto 0) := "00"; -- fast-forward cap while GBA_lockspeed = 0: 00 = unlimited, 01 = 1.5x, 10 = 2x, 11 = 3x
+      GBA_ff_speed          : in     std_logic_vector(1 downto 0) := "10"; -- speed while GBA_lockspeed = 0: 01 = 0.5x (slow motion), 11 = 3x, otherwise 2x
       GBA_cputurbo          : in     std_logic;  -- 1 = cpu free running, all other 16 mhz
       GBA_flash_1m          : in     std_logic;  -- 1 when string "FLASH1M_V" is anywhere in gamepak
       CyclePrecalc          : in     std_logic_vector(15 downto 0); -- 100 seems to be ok to keep fullspeed for all games
@@ -152,6 +152,7 @@ end entity;
 architecture arch of gba_top is
 
    constant SPEEDDIV    : integer := 6;
+   constant SLOWDIV     : integer := 2 * SPEEDDIV; -- 0.5x slow motion
    constant DEBUG_NOCPU : std_logic := '0';
 
    -- debug
@@ -334,12 +335,13 @@ architecture arch of gba_top is
    -- signal IRP_Gamepak : std_logic; -- not implemented
    
    signal cycles_ahead    : integer range 0 to 131071 := 0;
-   signal cycles_16_100   : integer range 0 to (SPEEDDIV - 1) := 0;
+   signal cycles_16_100   : integer range 0 to (SLOWDIV - 1) := 0;
    -- Throttled fast-forward: the cycle pacer stays active while GPU/sound run
    -- their fast-forward paths (GBA_lockspeed = 0). Divider limit 5 (/6) = 1x,
-   -- 3 (/4) = 1.5x, 2 (/3) = 2x, 1 (/2) = 3x of 16.78 MHz at clk100 = 100.66 MHz.
+   -- 2 (/3) = 2x, 1 (/2) = 3x, 11 (/12) = 0.5x slow motion of 16.78 MHz at
+   -- clk100 = 100.66 MHz.
    signal pace_active     : std_logic;
-   signal pace_div_limit  : integer range 0 to (SPEEDDIV - 1);
+   signal pace_div_limit  : integer range 0 to (SLOWDIV - 1);
    -- Rewind snapshots stop the core for ~2.5 ms. The clocks lost are counted
    -- here and paid back at double speed right after, so the GPU is back on
    -- its frame schedule before the next visible line (the stop is placed at
@@ -987,12 +989,13 @@ begin
    end process;
    
    ------------- cycling
-   pace_active    <= '1' when (GBA_lockspeed = '1' or GBA_ff_speed /= "00") else '0';
+   -- the pacer is always active: every fast-forward speed is a fixed ratio
+   pace_active    <= '1';
    pace_div_limit <= 2            when (GBA_lockspeed = '1' and rewind_catchup = '1') else
                      SPEEDDIV - 1 when GBA_lockspeed = '1'  else
-                     3            when GBA_ff_speed = "01" else
-                     2            when GBA_ff_speed = "10" else
-                     1;
+                     SLOWDIV - 1  when GBA_ff_speed = "01" else
+                     1            when GBA_ff_speed = "11" else
+                     2;
 
    process (clk100)
       variable new_cycles_ahead : integer range 0 to 1023;
