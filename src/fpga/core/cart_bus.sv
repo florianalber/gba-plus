@@ -157,9 +157,14 @@ module cart_bus #(
                 rd_n  <= 1'b1;
                 wr_n  <= 1'b1;
 
-                // A copy cut short by a host reset starts over.
-                if (!enable)
+                // A copy cut short by a host reset starts over, and a finished
+                // one is forgotten: the copy runs once per enable. The clear
+                // also keeps synthesis from treating copy_done as a constant
+                // (Quartus dropped the whole copy when it was only ever set).
+                if (!enable) begin
                     copy_busy <= 1'b0;
+                    copy_done <= 1'b0;
+                end
 
                 if (copy_busy && enable) begin
                     // next block of the running copy
