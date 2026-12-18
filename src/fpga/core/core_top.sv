@@ -7,6 +7,14 @@
 
 `default_nettype none
 
+// Measurement prototypes, off unless one of these is defined on the Quartus
+// command line (VERILOG_MACRO): MEAS_BLEND_BRAM, MEAS_BLEND_PSRAM,
+// MEAS_BACKUP, or MEAS_ALL for PSRAM blending plus backup.
+`ifdef MEAS_ALL
+ `define MEAS_BLEND_PSRAM
+ `define MEAS_BACKUP
+`endif
+
 module core_top (
 
 //
@@ -289,6 +297,16 @@ assign port_tran_sd_dir = serial_sd_dir;
 //   Die 0 (ce0_n): EWRAM — 256 KB at offset 0x00000 - 0x3FFFF
 //   Die 1 (ce1_n): Cart saves — 128 KB at offset 0x00000 - 0x1FFFF
 
+`ifdef MEAS_BACKUP
+// Cartridge save backup (measurement prototype), driven further down.
+wire        imp_wr;
+wire [15:0] imp_wr_addr, imp_wr_data;
+wire        backup_phase;       // save is imported; snapshot and file write run
+wire [31:0] bk_bridge_rd_data;
+`else
+wire        backup_phase = 1'b0;
+`endif
+
 wire        psram_busy;
 wire        psram_read_avail;
 wire [15:0] psram_data_out;
@@ -335,6 +353,31 @@ psram #(
     .cram_lb_n      ( cram0_lb_n )
 );
 
+`ifdef MEAS_BLEND_PSRAM
+// cram1 holds the previous video frame for frame blending.
+wire        blend_tgl, blend_act;
+wire [15:0] blend_addr;
+wire [14:0] blend_cur, blend_prev;
+frame_blend_psram frame_blend (
+    .clk        ( clk_sys ),
+    .tgl        ( blend_tgl ),
+    .addr       ( blend_addr ),
+    .act        ( blend_act ),
+    .cur        ( blend_cur ),
+    .prev       ( blend_prev ),
+    .cram_a     ( cram1_a ),
+    .cram_dq    ( cram1_dq ),
+    .cram_clk   ( cram1_clk ),
+    .cram_adv_n ( cram1_adv_n ),
+    .cram_cre   ( cram1_cre ),
+    .cram_ce0_n ( cram1_ce0_n ),
+    .cram_ce1_n ( cram1_ce1_n ),
+    .cram_oe_n  ( cram1_oe_n ),
+    .cram_we_n  ( cram1_we_n ),
+    .cram_ub_n  ( cram1_ub_n ),
+    .cram_lb_n  ( cram1_lb_n )
+);
+`else
 assign cram1_a = 'h0;
 assign cram1_dq = {16{1'bZ}};
 assign cram1_clk = 0;
@@ -346,6 +389,7 @@ assign cram1_oe_n = 1;
 assign cram1_we_n = 1;
 assign cram1_ub_n = 1;
 assign cram1_lb_n = 1;
+`endif
 
 // ---- Save Data Loader/Unloader (→ PSRAM cram0 die 1) ----
 // Save data loads from SD card to PSRAM die 1 at boot.
@@ -769,13 +813,13 @@ wire        clear_client_idle = (clr_state == CLR_IDLE) && !clr_wr;
 // Pocket issues 0x0010 before a nonvolatile flush.  Do not authorize that
 // flush merely because the boot image exists: the reset must have crossed into
 // clk_sys and every PSRAM client must be idle before the first bridge read.
-wire        save_export_quiescent_sys = !reset_n_s && reset_drain_quiesced && save_load_finalized &&
+wire        save_export_quiescent_sys = ((!reset_n_s && reset_drain_quiesced) || backup_phase) && save_load_finalized &&
     !save_loader_busy && !save_loader_grant && !psram_busy &&
     !snapshot_source_pending && clear_client_idle && bus_client_idle;
 // Keep start stable throughout copy/verify. Individual PSRAM launches remain
 // gated by save_export_quiescent_sys; transient busy must not reset the snapshot.
 assign save_snapshot_start = save_mem_ready && save_load_finalized &&
-    !save_load_failed && !reset_n_s;
+    !save_load_failed && (!reset_n_s || backup_phase);
 wire        cart_export_ready_sys = save_snapshot_ready &&
     !save_snapshot_failed && save_export_quiescent_sys;
 wire        rtc_export_ready_sys = rtc_init_done && save_export_quiescent_sys;
@@ -860,6 +904,17 @@ always @(*) begin
         psram_data_in    = 16'hFFFF;
         psram_write_high = 1;
         psram_write_low  = 1;
+`ifdef MEAS_BACKUP
+    end else if (imp_wr) begin
+        // Cartridge save import → die 1
+        psram_write_en   = 1;
+        psram_read_en    = 0;
+        psram_bank_sel   = 1;
+        psram_addr       = {6'b0, imp_wr_addr};
+        psram_data_in    = imp_wr_data;
+        psram_write_high = 1;
+        psram_write_low  = 1;
+`endif
     end else if (snapshot_source_accept) begin
         // Build the immutable export snapshot from live save PSRAM die 1.
         psram_write_en   = 0;
@@ -1391,7 +1446,18 @@ wire        cart_sel_s;
 // The same holds when the host loaded no ROM and did not announce a Game Pak
 // either, whatever its notice said.
 wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) & ~cart_play_s;
+`ifdef MEAS_BACKUP
+wire        backup_done_sys;
+wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys)) | cart_nopak;
+wire        imp_req, imp_rnw, imp_finished;
+wire [15:0] imp_addr;
+wire [7:0]  imp_wdata;
+wire [31:0] cart_game_code;
+wire        imp_start  = cart_play_s & cart_copy_done & cart_copy_ok & save_clear_done & reset_n_s;
+wire        imp_active = imp_start & ~imp_finished;
+`else
 wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok)) | cart_nopak;
+`endif
 
 synch_3 s_cart_play(osnotify_cart_play, cart_play_s, clk_sys);
 synch_3 s_cart_sel(osnotify_cart_sel, cart_sel_s, clk_sys);
@@ -1412,11 +1478,21 @@ cart_bus cart (
     .wr_data    ( cart_copy_data ),
     .rom_end    ( cart_rom_end ),
 
+`ifdef MEAS_BACKUP
+    .game_code  ( cart_game_code ),
+    .req        ( imp_active ? imp_req : (cart_req & cart_req_q) ),
+    .rnw        ( imp_active ? imp_rnw : (cart_rnw | cart_block) ),
+    .sram       ( imp_active | cart_sram ),
+    .addr       ( imp_active ? {8'd0, imp_addr} : cart_addr ),
+    .wdata      ( imp_active ? {8'd0, imp_wdata} : cart_wdata ),
+`else
+    .game_code  ( ),
     .req        ( cart_req & cart_req_q ),      // one clock late: cart_block is valid
     .rnw        ( cart_rnw | cart_block ),
     .sram       ( cart_sram ),
     .addr       ( cart_addr ),
     .wdata      ( cart_wdata ),
+`endif
     .done       ( cart_done ),
     .rdata      ( cart_rdata ),
 
@@ -1432,6 +1508,64 @@ cart_bus cart (
     .wr_n       ( cart_wr_n ),
     .pins_on    ( cart_pins_on )
 );
+
+`ifdef MEAS_BACKUP
+// ---- Cartridge save backup (measurement prototype) ----
+// After the ROM copy the save chip is read into the save RAM, the existing
+// export path takes its verified snapshot, and the Pocket is asked to write
+// that snapshot to a file. The game starts when the file is written or the
+// attempt has timed out.
+cart_save_import save_import (
+    .clk      ( clk_sys ),
+    .start    ( imp_start ),
+    .flash_1m ( det_flash_1m ),
+    .req      ( imp_req ),
+    .rnw      ( imp_rnw ),
+    .addr     ( imp_addr ),
+    .wdata    ( imp_wdata ),
+    .done     ( cart_done ),
+    .rdata    ( cart_rdata[7:0] ),
+    .wr       ( imp_wr ),
+    .wr_addr  ( imp_wr_addr ),
+    .wr_data  ( imp_wr_data ),
+    .wr_idle  ( bus_client_idle && clear_client_idle && !psram_busy &&
+                !snapshot_source_pending && !save_loader_wr && !save_loader_grant ),
+    .finished ( imp_finished )
+);
+
+wire bk_start_74, bk_finished_74, bk_finished_s, bk_failed_74;
+wire bk_cmd_open, bk_cmd_write, bk_cmd_done;
+wire [2:0] bk_cmd_err;
+reg  backup_done_r = 1'b0;
+assign backup_done_sys = backup_done_r;
+assign backup_phase    = imp_start & imp_finished & ~backup_done_r;
+always @(posedge clk_sys) begin
+    if (!imp_start)         backup_done_r <= 1'b0;
+    else if (bk_finished_s) backup_done_r <= 1'b1;
+end
+synch_3 s_bk_start(backup_phase, bk_start_74, clk_74a);
+synch_3 s_bk_finished(bk_finished_74, bk_finished_s, clk_sys);
+
+cart_backup backup (
+    .clk            ( clk_74a ),
+    .start          ( bk_start_74 & save_snapshot_ready_74 ),
+    .title          ( cart_game_code ),
+    .checksum       ( {2'b00, cart_id} ),
+    .ring           ( rtc_epoch_seconds[18:16] ),
+    .bytes          ( flash_1m_s ? 18'h2_0000 : 18'h1_0000 ),
+    .finished       ( bk_finished_74 ),
+    .failed         ( bk_failed_74 ),
+    .bridge_addr    ( bridge_addr ),
+    .bridge_rd_data ( bk_bridge_rd_data ),
+    .cmd_open       ( bk_cmd_open ),
+    .cmd_write      ( bk_cmd_write ),
+    .cmd_done       ( bk_cmd_done ),
+    .cmd_err        ( bk_cmd_err ),
+    .cmd_id         ( ),
+    .cmd_bridgeaddr ( ),
+    .cmd_length     ( )
+);
+`endif
 
 // The save chip erases and programs in real time, but the game counts its
 // timeouts in emulated time. Hold fast-forward off for about 0.67 s after
@@ -1748,6 +1882,14 @@ core_bridge_cmd icb (
     .datatable_data         ( datatable_data ),
     .datatable_q            ( datatable_q )
 
+`ifdef MEAS_BACKUP
+    ,
+    .target_openfile        ( bk_cmd_open ),
+    .target_write           ( bk_cmd_write ),
+    .target_length          ( flash_1m_s ? 32'h0002_0000 : 32'h0001_0000 ),
+    .target_done            ( bk_cmd_done ),
+    .target_err             ( bk_cmd_err )
+`endif
 );
 
 
@@ -1759,6 +1901,9 @@ wire [31:0] ss_bridge_rd_data;
 
 always @(*) begin
     casex (bridge_addr)
+`ifdef MEAS_BACKUP
+    32'h28xxxxxx: bridge_rd_data <= bk_bridge_rd_data;
+`endif
     32'h2xxxxxxx: bridge_rd_data <= save_read_bridge_data;
     32'h4xxxxxxx: bridge_rd_data <= ss_bridge_rd_data;
     32'hF8xxxxxx: bridge_rd_data <= cmd_bridge_rd_data;
@@ -1912,6 +2057,14 @@ video_adapter video_out (
     .load_err   ( (cart_copy_done & ~cart_copy_ok) | cart_mismatch | cart_nopak ),
     .load_warn  ( cart_nopak ),
     .load_prog  ( cart_copy_addr[24:17] ),
+
+`ifdef MEAS_BLEND_PSRAM
+    .blend_tgl  ( blend_tgl ),
+    .blend_addr ( blend_addr ),
+    .blend_act  ( blend_act ),
+    .blend_cur  ( blend_cur ),
+    .blend_prev ( blend_prev ),
+`endif
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),

@@ -26,6 +26,16 @@
 // from the same PLL (clk_sys = 12 x clk_vid), so once locked the phase only
 // moves with pacer jitter and the steering stays idle.
 
+`ifdef MEAS_ALL
+ `define MEAS_BLEND_PSRAM
+`endif
+`ifdef MEAS_BLEND_PSRAM
+ `define MEAS_BLEND
+`endif
+`ifdef MEAS_BLEND_BRAM
+ `define MEAS_BLEND
+`endif
+
 module video_adapter (
     input  wire        clk_sys,       // ~100.66 MHz - GPU write domain
     input  wire        clk_vid,       // ~8.39 MHz - video output domain
@@ -47,6 +57,17 @@ module video_adapter (
     input  wire        load_warn,     // with load_err: yellow instead of red (no GBA Game Pak reported)
     input  wire [7:0]  load_prog,     // bar length in pixels
     input  wire [23:0] load_diag,     // diagnostic cells above the bar, bit 23 leftmost: green = 1, red = 0
+
+`ifdef MEAS_BLEND_PSRAM
+    // Frame blending, previous frame kept in external PSRAM (frame_blend_psram).
+    // All four outputs change together with blend_tgl and are stable for
+    // two clk_vid periods; blend_prev answers within one of them.
+    output reg         blend_tgl = 1'b0,
+    output wire [15:0] blend_addr,
+    output wire        blend_act,
+    output wire [14:0] blend_cur,     // pixel shown one dot earlier
+    input  wire [14:0] blend_prev,    // same position, previous frame
+`endif
 
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
@@ -217,12 +238,76 @@ module video_adapter (
                               !load_err_sync[1] ? 15'h7FFF :
                               load_warn_sync[1] ? 15'h7FE0 : 15'h7C00;
 
+    // === Frame blending (measurement prototype) ===
+    // Each dot is shown as the mean of this frame and the previous one, so
+    // 30 Hz flicker transparency turns into a steady mix. Two clocks of
+    // extra latency (BLEND_LAT) keep the vid_ce phase.
+`ifdef MEAS_BLEND
+    localparam int unsigned BLEND_LAT = 2;
+
+    function automatic [4:0] mean5(input [4:0] a, input [4:0] b);
+        reg [5:0] sum;
+        begin
+            sum   = {1'b0, a} + {1'b0, b} + 6'd1;
+            mean5 = sum[5:1];
+        end
+    endfunction
+
+    wire [14:0] prev_px;       // previous frame at the dot in pixel_shown
+    wire        prev_same;     // previous frame equals this one: show it unchanged
+    reg  [14:0] blend_a;
+    reg  [14:0] pixel_blend;
+    always @(posedge clk_vid) begin
+        if (vid_ce)
+            blend_a <= prev_same ? pixel_shown :
+                       {mean5(pixel_shown[14:10], prev_px[14:10]),
+                        mean5(pixel_shown[9:5],   prev_px[9:5]),
+                        mean5(pixel_shown[4:0],   prev_px[4:0])};
+        pixel_blend <= blend_a;
+    end
+`else
+    localparam int unsigned BLEND_LAT = 0;
+    wire [14:0] pixel_blend = pixel_shown;
+`endif
+
+`ifdef MEAS_BLEND_BRAM
+    // Previous frame in block RAM at 10 bits (R3 G4 B3): 38 M10K instead of
+    // the 57 a full copy would need. A dot that did not change is shown
+    // exactly; only changing dots are mixed with the coarser copy.
+    function automatic [9:0] coarse(input [14:0] c);
+        coarse = {c[14:12], c[9:6], c[4:2]};
+    endfunction
+
+    (* ramstyle = "no_rw_check", max_depth = 2048 *) reg [9:0] prevbuf [0:FB_PIXELS - 1];
+    reg [9:0] prev_q;
+    always @(posedge clk_vid) begin
+        if (active)
+            prev_q <= prevbuf[read_addr];
+        if (vid_ce && active)
+            prevbuf[read_addr] <= coarse(pixel_shown);
+    end
+    assign prev_px   = {prev_q[9:7], 2'b10, prev_q[6:3], 1'b1, prev_q[2:0], 2'b10};
+    assign prev_same = (prev_q == coarse(pixel_shown));
+`endif
+
+`ifdef MEAS_BLEND_PSRAM
+    always @(posedge clk_vid) begin
+        if (vid_ce)
+            blend_tgl <= ~blend_tgl;
+    end
+    assign blend_addr = read_addr;
+    assign blend_act  = active;
+    assign blend_cur  = pixel_shown;
+    assign prev_px    = blend_prev;
+    assign prev_same  = 1'b0;
+`endif
+
     // === Color correction (clk_vid domain) ===
     // Free-running pipeline with a fixed latency of SHADE_LAT clocks. In
     // mode 0 it passes the raw color through, expanded to 6 bits/channel.
     // It sits behind the framebuffer, so the GPU, save states and rewind
     // never see it.
-    localparam int unsigned SHADE_LAT = 6;  // even, keeps the vid_ce phase
+    localparam int unsigned SHADE_LAT = 6 + BLEND_LAT;  // even, keeps the vid_ce phase
 
     wire [17:0] pixel_shaded;
 
@@ -233,7 +318,7 @@ module video_adapter (
         .pixel_in_2x    ( 0 ),
         .pixel_in_y     ( 0 ),
         .pixel_in_addr  ( 0 ),
-        .pixel_in_data  ( pixel_shown ),
+        .pixel_in_data  ( pixel_blend ),
         .pixel_in_we    ( 1'b0 ),
         .pixel_out_x    ( ),
         .pixel_out_2x   ( ),

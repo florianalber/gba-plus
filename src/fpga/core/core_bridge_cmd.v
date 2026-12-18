@@ -15,6 +15,10 @@
 // because it should report PLL lock status
 //
 
+`ifdef MEAS_ALL
+ `define MEAS_BACKUP
+`endif
+
 module core_bridge_cmd (
 
 input   wire            clk,
@@ -85,6 +89,18 @@ input   wire    [9:0]   datatable_addr,
 input   wire            datatable_wren,
 input   wire    [31:0]  datatable_data,
 output  wire    [31:0]  datatable_q
+
+`ifdef MEAS_BACKUP
+// Target commands for the cartridge save backup (measurement prototype):
+// "open file" 0x0192 and "data slot write" 0x0184, each started by a rising
+// edge. The slot, the bridge addresses and the parameter struct are fixed.
+,
+input   wire            target_openfile,
+input   wire            target_write,
+input   wire    [31:0]  target_length,
+output  reg             target_done = 0,   // from command end until the next command
+output  reg     [2:0]   target_err = 0
+`endif
 
 );
 
@@ -165,6 +181,16 @@ localparam  [3:0]   ST_DONE_ERR     = 'd15;
     localparam [1:0] TARG_ST_READYTORUN     = 2'd1;
     localparam [1:0] TARG_ST_WAITRESULT_RTR = 2'd2;
     reg       [1:0] tstate;
+
+`ifdef MEAS_BACKUP
+    localparam [1:0]  TARG_ST_SLOTOP = 2'd3;
+    localparam [15:0] BACKUP_SLOT    = 16'd20;
+    localparam [31:0] BACKUP_DATA    = 32'h2000_0000;  // save export stream
+    localparam [31:0] BACKUP_STRUCT  = 32'h2800_0000;  // cart_backup's parameter struct
+    reg             target_openfile_1 = 0, target_openfile_queue = 0;
+    reg             target_write_1 = 0, target_write_queue = 0;
+    reg             target_is_open = 0;
+`endif
 
     reg             status_setup_done_1, status_setup_done_queue;
 
@@ -252,6 +278,12 @@ always @(posedge clk) begin
             8'h0: bridge_rd_data_out <= target_0;
             8'h4: bridge_rd_data_out <= TARGET_PARAM_PTR;
             8'h8: bridge_rd_data_out <= TARGET_RESP_PTR;
+`ifdef MEAS_BACKUP
+            8'h20: bridge_rd_data_out <= {16'd0, BACKUP_SLOT};
+            8'h24: bridge_rd_data_out <= target_is_open ? BACKUP_STRUCT : 32'd0;
+            8'h28: bridge_rd_data_out <= BACKUP_DATA;
+            8'h2C: bridge_rd_data_out <= target_length;
+`endif
             endcase
         end
         32'hF8xx2xxx: begin
@@ -440,13 +472,40 @@ always @(posedge clk) begin
     
     
     // target > host command executer
+`ifdef MEAS_BACKUP
+    target_openfile_1 <= target_openfile;
+    target_write_1    <= target_write;
+    if(target_openfile & ~target_openfile_1) target_openfile_queue <= 1;
+    if(target_write & ~target_write_1) target_write_queue <= 1;
+`endif
+
     case(tstate)
     TARG_ST_IDLE: begin
         if(status_setup_done_queue) begin
             status_setup_done_queue <= 0;
             tstate <= TARG_ST_READYTORUN;
         end
+`ifdef MEAS_BACKUP
+        else if(target_openfile_queue | target_write_queue) begin
+            target_openfile_queue <= 0;
+            target_write_queue <= target_write_queue & target_openfile_queue;
+            target_is_open <= target_openfile_queue;
+            target_0 <= {16'h636D, target_openfile_queue ? 16'h0192 : 16'h0184};
+            target_done <= 0;
+            target_err <= 0;
+            tstate <= TARG_ST_SLOTOP;
+        end
+`endif
     end
+`ifdef MEAS_BACKUP
+    TARG_ST_SLOTOP: begin
+        if(target_0[31:16] == 16'h6F6B) begin
+            target_err <= target_0[2:0];
+            target_done <= 1;
+            tstate <= TARG_ST_IDLE;
+        end
+    end
+`endif
     TARG_ST_READYTORUN: begin
         target_0 <= 32'h636D_0140;
         tstate <= TARG_ST_WAITRESULT_RTR;

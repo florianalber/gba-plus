@@ -56,6 +56,7 @@ module cart_bus #(
     output reg         copy_ok    = 1'b0,   // header fixed byte 0x96 was read
     output reg  [13:0] cart_id    = 14'd0,  // checksum of header bytes 0xA0..0xBF (title, game code, version)
     output reg  [7:0]  hdr_b2     = 8'd0,   // diagnostic: header byte 0xB2 as read (0x96 on a Game Pak)
+    output reg  [31:0] game_code  = 32'd0,  // header bytes 0xAC..0xAF, first character in [31:24]
     output reg         wr_valid   = 1'b0,
     input  wire        wr_ready,
     output reg  [24:0] wr_addr    = 25'd0,  // byte address, halfword aligned
@@ -128,6 +129,11 @@ module cart_bus #(
     reg dropped = 1'b0;
 
     assign pins_on = enable || (state != S_IDLE);
+
+    // copy_done is only ever set. Quartus 21.1 does not take the initial value
+    // in the port list as its power-up level, treats the register as constant
+    // one and then removes the whole ROM copy. An initial block is honoured.
+    initial copy_done = 1'b0;
 
     always @(posedge clk) begin
         done <= 1'b0;
@@ -242,6 +248,10 @@ module cart_bus #(
                         hdr_b2 <= ad_in[7:0];
                     if (haddr[23:0] == 24'h000059 && ad_in[7:0] == 8'h96)
                         copy_ok <= 1'b1;
+                    if (haddr[23:0] == 24'h000056)
+                        game_code[31:16] <= {ad_in[7:0], ad_in[15:8]};
+                    if (haddr[23:0] == 24'h000057)
+                        game_code[15:0]  <= {ad_in[7:0], ad_in[15:8]};
                     if (haddr[23:4] == 20'h00005)
                         cart_id <= {cart_id[12:0], cart_id[13]} ^ ad_in[13:0] ^ {12'd0, ad_in[15:14]};
                 end
