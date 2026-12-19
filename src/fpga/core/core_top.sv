@@ -1393,6 +1393,14 @@ wire        cart_sel_s;
 wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) & ~cart_play_s;
 // The game starts once the Game Pak's ROM has been copied.
 wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok)) | cart_nopak;
+// Loading screen while the ROM is copied. The ROM's size is not known before
+// the copy ends, so the bar fills up to the next common size (4, 8, 16 or
+// 32 MB) and starts again at half when the copy passes it.
+wire        cart_load_on  = cart_boot_wait;
+wire [1:0]  cart_load_err = cart_nopak ? 2'd2 : (cart_copy_done & ~cart_copy_ok) ? 2'd1 : 2'd0;
+wire [7:0]  cart_load_progress = cart_copy_addr[24] ? cart_copy_addr[24:17] :
+                                 cart_copy_addr[23] ? cart_copy_addr[23:16] :
+                                 cart_copy_addr[22] ? cart_copy_addr[22:15] : cart_copy_addr[21:14];
 
 synch_3 s_cart_play(osnotify_cart_play, cart_play_s, clk_sys);
 synch_3 s_cart_sel(osnotify_cart_sel, cart_sel_s, clk_sys);
@@ -1909,11 +1917,11 @@ video_adapter video_out (
     .shade_mode ( color_mode_vid ),
 
     .ind_state       ( ind_state ),
-    .load_on         ( 1'b0 ),      // loading screen left out: no room
+    .load_on         ( cart_load_on ),
     .load_save       ( 1'b0 ),
-    .load_err        ( 2'd0 ),
-    .load_progress   ( 8'd0 ),
-    .load_title      ( 96'd0 ),
+    .load_err        ( cart_load_err ),
+    .load_progress   ( cart_load_progress ),
+    .load_title      ( cart_hdr_text[127:32] ),
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),
