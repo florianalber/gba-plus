@@ -1745,6 +1745,7 @@ wire [15:0] pixel_out_addr;
 wire [14:0] pixel_out_data;
 wire        pixel_out_we;
 wire        video_lock_en;   // raster phase lock, off during fast-forward (assigned in Section 6)
+reg  [2:0]  ind_state = 3'd0; // icon in the picture: 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind (Section 6)
 
 video_adapter video_out (
     .clk_sys    ( clk_sys ),
@@ -1756,6 +1757,14 @@ video_adapter video_out (
     .pixel_we   ( pixel_out_we ),
     .lock_enable( video_lock_en ),
     .shade_mode ( color_mode_vid ),
+
+    .ind_state       ( ind_state ),
+    .load_on         ( 1'b0 ),      // loading screen: wired by the cartridge support
+    .load_save       ( 1'b0 ),
+    .load_err        ( 2'd0 ),
+    .load_cells_log2 ( 3'd0 ),
+    .load_cells_done ( 8'd0 ),
+    .load_title      ( 96'd0 ),
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),
@@ -1855,6 +1864,12 @@ assign video_lock_en = ~fast_forward;
 
 // Fast-forward is always silent: the sound engine runs sped up there, and
 // neither the raised pitch nor a time-stretched version was good enough.
+// Icon in the top right corner while Fast Forward, slow motion or rewind is on (video_adapter.sv)
+always @(posedge clk_sys)
+    ind_state <= rewind_active  ? 3'd4 :
+                 !fast_forward  ? 3'd0 :
+                 ff_speed_s == 2'd0 ? 3'd3 : ff_speed_s == 2'd2 ? 3'd2 : 3'd1;
+
 assign ff_audio_l = (fast_forward || rewind_active) ? 16'h0 : sound_out_left;
 assign ff_audio_r = (fast_forward || rewind_active) ? 16'h0 : sound_out_right;
 
