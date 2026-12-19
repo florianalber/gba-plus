@@ -25,6 +25,11 @@
 // read about LOCK_LINES lines after the GPU starts writing it. Both clocks come
 // from the same PLL (clk_sys = 12 x clk_vid), so once locked the phase only
 // moves with pacer jitter and the steering stays idle.
+//
+// Frame blending: with blend_en every dot is shown as the mean of this frame
+// and the previous one, so effects that games draw on every other frame
+// (flicker transparency) become a steady mix. The previous frame is kept
+// outside this module (frame_blend_psram.sv).
 
 module video_adapter (
     input  wire        clk_sys,       // ~100.66 MHz - GPU write domain
@@ -40,6 +45,15 @@ module video_adapter (
     // Color correction mode (clk_vid domain): 0 = off, 1..4 = modes
     input  wire [2:0]  shade_mode,
 
+    // Frame blending. blend_en is in the clk_vid domain. The four outputs
+    // change together once per dot and then hold for two clk_vid periods;
+    // blend_prev answers well within that time.
+    input  wire        blend_en,
+    output reg         blend_tgl,
+    output wire [15:0] blend_addr,
+    output wire        blend_act,
+    output wire [14:0] blend_cur,     // color shown one dot before blend_addr
+    input  wire [14:0] blend_prev,    // previous frame at blend_addr
     // Pictures the core draws itself (screen_overlay.sv), any clock domain, sampled once per frame:
     // the Fast Forward / rewind icon and the loading screen for a physical cartridge.
     input  wire [2:0]  ind_state,     // 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind
@@ -186,12 +200,58 @@ module video_adapter (
             pixel_read <= framebuffer[read_addr];
     end
 
+    // === Frame blending (clk_vid domain) ===
+    // The setting takes effect at a frame boundary. blend_run starts the
+    // traffic to the previous-frame memory; blend_ok follows one whole frame
+    // later, when every position has been stored once, so the picture never
+    // mixes with stale memory. With blending off the memory rests and the
+    // pixel passes through unchanged, at the same latency of BLEND_LAT clocks.
+    localparam int unsigned BLEND_LAT = 2;  // even, keeps the vid_ce phase
+
+    reg blend_run, blend_ok;
+    initial begin
+        blend_tgl = 1'b0;
+        blend_run = 1'b0;
+        blend_ok  = 1'b0;
+    end
+
+    wire frame_end = vid_ce && (h_count == H_TOTAL - 1) && (v_count >= v_last);
+
+    function automatic [4:0] mean5(input [4:0] a, input [4:0] b);
+        reg [5:0] sum;
+        begin
+            sum   = {1'b0, a} + {1'b0, b} + 6'd1;
+            mean5 = sum[5:1];
+        end
+    endfunction
+
+    reg [14:0] blend_a;
+    reg [14:0] pixel_blend;
+    always @(posedge clk_vid) begin
+        if (frame_end) begin
+            blend_run <= blend_en;
+            blend_ok  <= blend_run & blend_en;
+        end
+        if (vid_ce) begin
+            blend_tgl <= ~blend_tgl;
+            blend_a   <= !blend_ok ? pixel_read :
+                         {mean5(pixel_read[14:10], blend_prev[14:10]),
+                          mean5(pixel_read[9:5],   blend_prev[9:5]),
+                          mean5(pixel_read[4:0],   blend_prev[4:0])};
+        end
+        pixel_blend <= blend_a;
+    end
+
+    assign blend_addr = read_addr;
+    assign blend_act  = active & blend_run;
+    assign blend_cur  = pixel_read;
+
     // === Color correction (clk_vid domain) ===
     // Free-running pipeline with a fixed latency of SHADE_LAT clocks. In
     // mode 0 it passes the raw color through, expanded to 6 bits/channel.
     // It sits behind the framebuffer, so the GPU, save states and rewind
     // never see it.
-    localparam int unsigned SHADE_LAT = 6;  // even, keeps the vid_ce phase
+    localparam int unsigned SHADE_LAT = 6 + BLEND_LAT;  // even, keeps the vid_ce phase
 
     wire [17:0] pixel_shaded;
 
@@ -202,7 +262,7 @@ module video_adapter (
         .pixel_in_2x    ( 0 ),
         .pixel_in_y     ( 0 ),
         .pixel_in_addr  ( 0 ),
-        .pixel_in_data  ( pixel_read ),
+        .pixel_in_data  ( pixel_blend ),
         .pixel_in_we    ( 1'b0 ),
         .pixel_out_x    ( ),
         .pixel_out_2x   ( ),
