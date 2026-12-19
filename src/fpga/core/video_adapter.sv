@@ -45,6 +45,7 @@ module video_adapter (
     input  wire [2:0]  ind_state,     // 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind
     input  wire        load_on,
     input  wire        load_save,     // the save is being written to the SD card
+    input  wire [1:0]  load_err,      // 0 fine, 1 failed (red), 2 warning (yellow)
     input  wire [2:0]  load_cells_log2,
     input  wire [7:0]  load_cells_done,
     input  wire [95:0] load_title,    // header 0xA0..0xAB, first character in the top byte
@@ -258,6 +259,7 @@ module video_adapter (
         .vs         ( vs_pipe[0] & ~vs_pipe[1] ),
         .load_on    ( load_on ),
         .save_phase ( load_save ),
+        .load_err   ( load_err ),
         .cells_log2 ( load_cells_log2 ),
         .cells_done ( load_cells_done ),
         .title      ( load_title ),

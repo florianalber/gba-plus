@@ -5,7 +5,8 @@
 //    up in reading order with a colour running along the ROM. The block being
 //    read blinks. While the save is written to the SD card (save_phase) all
 //    blocks are dimmed and a short segment runs along a line below them.
-//    A credit line in dim grey sits at the bottom.
+//    A credit line in dim grey sits at the bottom. On an error the blocks turn
+//    red (read ones bright, the rest dark), or yellow for a warning.
 // 2. Indicator in the game (state != 0): a small icon in the top right corner,
 //    white on a dark outline. 2x and 3x Fast Forward, 0.5x slow motion, and an
 //    orange one for rewind.
@@ -38,6 +39,7 @@ module screen_overlay #(
 
     input  wire                   load_on,
     input  wire                   save_phase,
+    input  wire [1:0]             load_err,    // 0 fine, 1 failed (blocks red), 2 warning (blocks yellow)
     input  wire [2:0]             cells_log2,  // the grid has 1 << cells_log2 blocks (16 per row)
     input  wire [7:0]             cells_done,  // blocks completely read
     input  wire [8*TITLE_N-1:0]   title,       // first character in the top byte
@@ -72,6 +74,7 @@ module screen_overlay #(
   // ---- inputs and layout, once per frame ----
   reg                 f_load = 0, f_save = 0;
   reg [2:0]           f_cl = 0, f_state = 0;
+  reg [1:0]           f_err = 0;
   reg [7:0]           f_done = 0;
   reg [8*TITLE_N-1:0] f_title = 0;
   reg [3:0]           f_tlen = 0;
@@ -91,6 +94,7 @@ module screen_overlay #(
     if (vs) begin
       f_load  <= load_on;
       f_save  <= save_phase;
+      f_err   <= load_err;
       f_cl    <= cells_log2;
       f_done  <= cells_done;
       f_title <= title;
@@ -203,6 +207,9 @@ module screen_overlay #(
     if (f_load) begin
       if (s2_text && fbits[3'd4 - s2_cpos])
         c15 = s2_cred ? {5'd10, 5'd10, 5'd11} : {5'd25, 5'd25, 5'd26};
+      else if (s2_grid && f_err != 2'd0)
+        c15 = f_err == 2'd1 ? (s2_lit ? {5'd25, 5'd5, 5'd5} : {5'd5, 5'd1, 5'd1})
+                            : (s2_lit ? {5'd30, 5'd26, 5'd4} : {5'd6, 5'd5, 5'd1});
       else if (s2_grid && s2_lit)
         c15 = f_save ? {1'b0, blk_lit[14:11], 1'b0, blk_lit[9:6], 1'b0, blk_lit[4:1]} : blk_lit;
       else if (s2_grid && s2_cur)
