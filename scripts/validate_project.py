@@ -132,6 +132,19 @@ def validate_data_slots(root: Path) -> None:
     print("Validated separate per-ROM RTC sidecar data slot")
 
 
+def validate_interact(root: Path) -> None:
+    # The Pocket stores menu settings by ID: two entries with one ID share one
+    # stored value, so a setting silently takes another one's value.
+    path = root / "pkg/Cores" / CORE_DIRECTORY / "interact.json"
+    variables = json.loads(path.read_text(encoding="utf-8"))["interact"]["variables"]
+    ids = [variable["id"] for variable in variables]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"interact.json menu IDs must be unique: {ids}")
+    addresses = [variable["address"] for variable in variables]
+    if len(addresses) != len(set(addresses)):
+        raise ValueError(f"interact.json addresses must be unique: {addresses}")
+
+
 def validate_manifest(root: Path) -> None:
     package_release = load_module(root / "scripts/package_release.py", "package_release")
     files = package_release.collect_package_files(root / "pkg")
@@ -243,6 +256,7 @@ def main() -> int:
         validate_json(root)
         validate_core(root)
         validate_data_slots(root)
+        validate_interact(root)
         validate_manifest(root)
         validate_public_identity(root)
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:

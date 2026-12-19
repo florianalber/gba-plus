@@ -96,7 +96,7 @@
       },
       {
         "name": "Protect Cartridge Save",
-        "id": 31,
+        "id": 32,
         "type": "list",
         "enabled": true,
         "address": "0x9C",
