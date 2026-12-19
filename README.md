@@ -37,7 +37,7 @@ Compared with K3V GBA v0.1.5:
 | EWRAM write fix | Byte writes to work RAM no longer read the word back first. Fixes the warbling audio in Golden Sun. |
 | SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
-| Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory with a loading screen, saves and cartridge hardware are used live. Before the game starts the SRAM or Flash save is backed up to `/Saves/gba/common/c_<game code><checksum>_<0-7>.sav`. |
+| Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory (black screen for a few seconds), saves and cartridge hardware are used live. Before the game starts the SRAM or Flash save is backed up to `/Saves/gba/common/c_<game code><checksum>_<0-7>.sav`. |
 | Color Correction | Menu setting that applies a GBA screen curve (gamma 2.2). Works with every display mode and on the Dock. |
 | Frame Blending | Menu setting that shows each frame mixed with the one before, like the slow GBA screen did. Effects that games draw on every other frame (shadows, shields, fog) look transparent instead of flickering. |
 | Force RTC (ROM Hacks) | K3V's RTC override, renamed so it is clear what it is for. |
@@ -138,7 +138,7 @@ python3 scripts/run_tests.py   # regressions
 A successful build creates `dist/florianalber.GBAPlus_<version>.zip` with
 SHA-256 and provenance sidecars. Every push is built in GitHub Actions and has
 to pass the regressions, a clean Quartus compile without critical warnings,
-non-negative timing slack in all corners, and a resource budget of 18,050 ALMs
+non-negative timing slack in all corners, and a resource budget of 18,200 ALMs
 and 281 M10K blocks. Releases are cut by the `Release` workflow, which takes
 its notes from [CHANGELOG.md](CHANGELOG.md). [AUDIT_REPORT.md](AUDIT_REPORT.md)
 documents the K3V engineering audit this fork builds on.

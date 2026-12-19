@@ -1418,11 +1418,10 @@ wire        cart_sel_s;
 // either, whatever its notice said.
 wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) & ~cart_play_s;
 // The game starts once the save chip has been read and written to a file on
-// the SD card. A failed backup shows red blocks for about 2.7 s, then the game
-// starts anyway: the cartridge itself is untouched.
+// the SD card. A failed backup does not stop the game: the cartridge itself is
+// untouched.
 wire        backup_done_sys;
-wire        backup_ok_sys;
-wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys & backup_ok_sys)) | cart_nopak;
+wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys)) | cart_nopak;
 wire        imp_req, imp_rnw, imp_finished;
 wire [15:0] imp_addr;
 wire [7:0]  imp_wdata;
@@ -1496,22 +1495,13 @@ wire bk_start_74, bk_finished_74, bk_finished_s, bk_failed_74, bk_failed_s;
 wire bk_cmd_open, bk_cmd_write, bk_cmd_done;
 wire [2:0] bk_cmd_err;
 reg  backup_done_r = 1'b0;
-reg  backup_fail_r = 1'b0;      // cart_backup drops its own flag with start
-reg  [27:0] backup_fail_hold = 28'd0;
 assign backup_done_sys = backup_done_r;
-assign backup_ok_sys   = ~backup_fail_r | &backup_fail_hold;
 assign backup_phase    = imp_start & imp_finished & ~backup_done_r;
 always @(posedge clk_sys) begin
-    if (!imp_start) begin
-        backup_done_r    <= 1'b0;
-        backup_fail_r    <= 1'b0;
-        backup_fail_hold <= 28'd0;
-    end else if (backup_fail_r && !(&backup_fail_hold)) begin
-        backup_fail_hold <= backup_fail_hold + 1'b1;
-    end else if (bk_finished_s && !backup_done_r) begin
+    if (!imp_start)
+        backup_done_r <= 1'b0;
+    else if (bk_finished_s)
         backup_done_r <= 1'b1;
-        backup_fail_r <= bk_failed_s;
-    end
 end
 synch_3 s_bk_start(backup_phase, bk_start_74, clk_74a);
 synch_3 s_bk_finished(bk_finished_74, bk_finished_s, clk_sys);
@@ -2027,13 +2017,12 @@ video_adapter video_out (
     .blend_prev ( blend_prev ),
 
     .ind_state       ( ind_state ),
-    .load_on         ( cart_boot_wait | cart_mismatch ),
-    .load_save       ( imp_active | backup_phase ),   // save chip read and written to the SD card
-    .load_err        ( ((cart_copy_done & ~cart_copy_ok) | cart_mismatch | backup_fail_r) ? 2'd1 :
-                       cart_nopak ? 2'd2 : 2'd0 ),
-    .load_cells_log2 ( 3'd7 ),                         // 128 blocks of 256 KiB over the 32 MiB window
-    .load_cells_done ( {1'b0, cart_copy_addr[24:18]} ),
-    .load_title      ( cart_hdr_text[127:32] ),        // header 0xA0..0xAB
+    .load_on         ( 1'b0 ),      // loading screen left out: no room next to the SD backup
+    .load_save       ( 1'b0 ),
+    .load_err        ( 2'd0 ),
+    .load_cells_log2 ( 3'd0 ),
+    .load_cells_done ( 8'd0 ),
+    .load_title      ( 96'd0 ),
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),

@@ -8,15 +8,14 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
 - **Play Cartridge.** Choose it in the file browser to play a Game Boy Advance
   cartridge from the Pocket's slot. The ROM is copied into memory first (a
-  few seconds, with a loading screen showing the game's title), then the game
+  few seconds with a black screen), then the game
   runs like a ROM file with rewind, Memories and fast forward. Saves, the
   clock and other cartridge hardware are used live on the cartridge.
 - **Cartridge save backup.** Before the game starts, the cartridge's SRAM or
   Flash save is copied to the SD card as
   `/Saves/gba/common/c_<game code><checksum>_<0-7>.sav`, rotating through
   eight files per cartridge. EEPROM saves are not backed up. If the backup
-  fails, the blocks on the loading screen turn red for a moment and the game
-  starts anyway.
+  fails, the game starts anyway.
 - **Protect Cartridge Save.** A setting that keeps the core from ever writing
   to the cartridge's save chip.
 - **Slow motion.** **Fast Forward Speed** has a new 0.5x option. It uses the
