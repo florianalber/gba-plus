@@ -31,6 +31,7 @@ Compared with K3V GBA v0.1.5:
 | --- | --- |
 | Rewind | Hold X to step back through the last 15 seconds (4 snapshots per second). Always on. |
 | Throttled fast forward and slow motion | **Fast Forward Speed**: 2x (default), 3x, or 0.5x slow motion on the same button. |
+| No BIOS intro | The game starts at once instead of after the GBA logo and chime. The BIOS is still used for the game's BIOS calls. |
 | Phase-locked video | The output raster is locked to the GBA's frame, which removes up to one frame of random input lag. |
 | Save protection on exit | Quitting a game while it is still writing its save no longer leaves a half-erased flash sector in the save file. |
 | EWRAM write fix | Byte writes to work RAM no longer read the word back first. Fixes the warbling audio in Golden Sun. |

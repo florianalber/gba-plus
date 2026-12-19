@@ -87,21 +87,44 @@ architecture arch of gba_savestates is
       --(x"E000000", 131072)
    );
    
-   constant REGDEFAULTCOUNT : integer := 6;
+   constant REGDEFAULTCOUNT : integer := 7;
    signal regdefault_counter : integer range 0 to REGDEFAULTCOUNT;
    type t_regdefaulttype is record
-      addr  : std_logic_vector(7 downto 0);
+      addr  : std_logic_vector(9 downto 0);
       def   : std_logic_vector(31 downto 0);
    end record;
    type t_regdefaults is array(0 to REGDEFAULTCOUNT - 1) of t_regdefaulttype;
    constant regdefaults : t_regdefaults := 
    (
-      (x"00", x"00000080"),
-      (x"20", x"00000100"),
-      (x"24", x"01000000"),
-      (x"30", x"00000100"),
-      (x"34", x"01000000"),
-      (x"88", x"00000200")
+      ("00" & x"00", x"00000080"),
+      ("00" & x"20", x"00000100"),
+      ("00" & x"24", x"01000000"),
+      ("00" & x"30", x"00000100"),
+      ("00" & x"34", x"01000000"),
+      ("00" & x"88", x"00000200"),
+      ("11" & x"00", x"00000001")  -- POSTFLG: set, as the BIOS leaves it (boot skips the BIOS)
+   );
+
+   -- Boot skips the BIOS intro: after a reset the CPU starts at the ROM entry point in
+   -- the state the BIOS hands over (system mode, interrupts unmasked, stack pointers set),
+   -- as mGBA's "skip BIOS" does. The values are written into the CPU's savestate registers,
+   -- which the CPU takes over on the reset pulse. A savestate load is not affected.
+   constant BOOTREGCOUNT : integer := 6;
+   signal bootreg_counter : integer range 0 to BOOTREGCOUNT;
+   signal bootreg_phase   : std_logic := '0';
+   type t_bootreg is record
+      adr : integer range 0 to 255;
+      val : std_logic_vector(31 downto 0);
+   end record;
+   type t_bootregs is array(0 to BOOTREGCOUNT - 1) of t_bootreg;
+   constant bootregs : t_bootregs :=
+   (
+      ( 0, x"08000000"),  -- PC: ROM entry point
+      (14, x"03007F00"),  -- R13 system/user
+      (24, x"03007F00"),  -- R13 banked user/system
+      (34, x"03007FA0"),  -- R13 IRQ
+      (37, x"03007FE0"),  -- R13 supervisor
+      (46, x"000003C0")   -- CPU mixed: system mode (x"F" << 6), ARM, flags clear, IRQ/FIQ unmasked
    );
 
    type tstate is
@@ -109,6 +132,7 @@ architecture arch of gba_savestates is
       IDLE,
       RESET_CLEAR,
       RESET_REGISTER,
+      RESET_BOOTREGS,
       SAVE_WAITJUMP,
       SAVE_WAITSETTLE,
       SAVEINTERNALS_WAIT,
@@ -269,9 +293,28 @@ begin
             when RESET_REGISTER => 
                if (regdefault_counter < REGDEFAULTCOUNT) then
                   registerram_DataIn   <= regdefaults(regdefault_counter).def;
-                  registerram_addr_w   <= to_integer(unsigned("00" & regdefaults(regdefault_counter).addr(7 downto 2)));
+                  registerram_addr_w   <= to_integer(unsigned(regdefaults(regdefault_counter).addr(9 downto 2)));
                   registerram_we       <= "1111";
                   regdefault_counter   <= regdefault_counter + 1;
+               else
+                  state           <= RESET_BOOTREGS;
+                  bootreg_counter <= 0;
+                  bootreg_phase   <= '0';
+               end if;
+
+            -- one register per two clocks: address and data first, the write strobe one clock later
+            when RESET_BOOTREGS =>
+               if (bootreg_counter < BOOTREGCOUNT) then
+                  if (bootreg_phase = '0') then
+                     internal_bus_out.adr <= std_logic_vector(to_unsigned(bootregs(bootreg_counter).adr, internal_bus_out.adr'length));
+                     internal_bus_out.Din <= bootregs(bootreg_counter).val;
+                     internal_bus_out.rnw <= '0';
+                     bootreg_phase        <= '1';
+                  else
+                     internal_bus_out.ena <= '1';
+                     bootreg_phase        <= '0';
+                     bootreg_counter      <= bootreg_counter + 1;
+                  end if;
                else
                   state <= IDLE;
                   reset <= '1';
