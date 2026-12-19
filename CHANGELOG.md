@@ -11,14 +11,10 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 - **Straight into the game.** The BIOS intro (logo and chime) is skipped: after
   loading or a reset, the game starts at once, with the CPU in the state the
   BIOS would hand over. The BIOS file is still used for the game's BIOS calls.
-- **Frame Blending.** Shows each frame mixed with the one before, so effects
-  that games draw on every other frame look transparent instead of
-  flickering. Off by default.
 
 ### Changed
 
-- The settings menu is down from eight entries to six, including the new
-  **Frame Blending**.
+- The settings menu is down from eight entries to five.
   - **Fast Forward Mode** is Hold or Toggle. "Disabled" is gone.
   - **Fast Forward Speed** is 0.5x, 2x or 3x. "Unlimited" and "1.5x" are gone.
   - **Color Correction** is Off or On, with the former "GBA 2.2" curve.

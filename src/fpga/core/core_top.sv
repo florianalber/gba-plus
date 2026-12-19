@@ -325,29 +325,17 @@ psram #(
     .cram_lb_n      ( cram0_lb_n )
 );
 
-// cram1 holds the previous video frame for frame blending (Section 4).
-wire        blend_tgl, blend_act;
-wire [15:0] blend_addr;
-wire [14:0] blend_cur, blend_prev;
-frame_blend_psram frame_blend (
-    .clk        ( clk_sys ),
-    .tgl        ( blend_tgl ),
-    .addr       ( blend_addr ),
-    .act        ( blend_act ),
-    .cur        ( blend_cur ),
-    .prev       ( blend_prev ),
-    .cram_a     ( cram1_a ),
-    .cram_dq    ( cram1_dq ),
-    .cram_clk   ( cram1_clk ),
-    .cram_adv_n ( cram1_adv_n ),
-    .cram_cre   ( cram1_cre ),
-    .cram_ce0_n ( cram1_ce0_n ),
-    .cram_ce1_n ( cram1_ce1_n ),
-    .cram_oe_n  ( cram1_oe_n ),
-    .cram_we_n  ( cram1_we_n ),
-    .cram_ub_n  ( cram1_ub_n ),
-    .cram_lb_n  ( cram1_lb_n )
-);
+assign cram1_a = 'h0;
+assign cram1_dq = {16{1'bZ}};
+assign cram1_clk = 0;
+assign cram1_adv_n = 1;
+assign cram1_cre = 0;
+assign cram1_ce0_n = 1;
+assign cram1_ce1_n = 1;
+assign cram1_oe_n = 1;
+assign cram1_we_n = 1;
+assign cram1_ub_n = 1;
+assign cram1_lb_n = 1;
 
 // ---- Save Data Loader/Unloader (→ PSRAM cram0 die 1) ----
 // Save data loads from SD card to PSRAM die 1 at boot.
@@ -1706,7 +1694,6 @@ reg force_rtc = 0;          // 0 = Off, 1 = Force enable RTC/GPIO
 // two the Pocket takes "defaultval" (or a stored setting) to be.
 reg [1:0] ff_speed = 2'd1;  // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg color_on = 1'b0;        // 0 = Off, 1 = GBA 2.2
-reg blend_on = 1'b0;        // 0 = Off, 1 = mean of this frame and the previous one
 
 
 reg [13:0] reset_counter = 0;
@@ -1727,7 +1714,6 @@ always @(posedge clk_74a) begin
         32'h84: force_rtc      <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
         32'h98: color_on       <= (bridge_wr_data[2:0] != 3'd0);
-        32'hA0: blend_on       <= bridge_wr_data[0];
         endcase
     end
 end
@@ -1745,10 +1731,6 @@ synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
 wire color_on_vid;
 synch_3 color_on_vid_sync(color_on, color_on_vid, clk_vid);
 wire [2:0] color_mode_vid = {2'b00, color_on_vid};   // 0 = Off, 1 = GBA 2.2
-
-// Frame blending runs there too
-wire blend_on_vid;
-synch_3 blend_on_vid_sync(blend_on, blend_on_vid, clk_vid);
 
 // ============================================================
 // Section 4: Video Output — framebuffer + raster scan
@@ -1775,13 +1757,6 @@ video_adapter video_out (
     .pixel_we   ( pixel_out_we ),
     .lock_enable( video_lock_en ),
     .shade_mode ( color_mode_vid ),
-
-    .blend_en   ( blend_on_vid ),
-    .blend_tgl  ( blend_tgl ),
-    .blend_addr ( blend_addr ),
-    .blend_act  ( blend_act ),
-    .blend_cur  ( blend_cur ),
-    .blend_prev ( blend_prev ),
 
     .ind_state       ( ind_state ),
     .load_on         ( 1'b0 ),      // loading screen: wired by the cartridge support
