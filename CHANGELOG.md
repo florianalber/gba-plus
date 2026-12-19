@@ -20,6 +20,9 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
   to the cartridge's save chip.
 - **Slow motion.** **Fast Forward Speed** has a new 0.5x option. It uses the
   fast-forward button and is silent, like fast forward.
+- **Straight into the game.** The BIOS intro (logo and chime) is skipped: after
+  loading or a reset, the game starts at once, with the CPU in the state the
+  BIOS would hand over. The BIOS file is still used for the game's BIOS calls.
 
 ### Changed
 
