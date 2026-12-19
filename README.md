@@ -38,7 +38,7 @@ Compared with K3V GBA v0.1.5:
 | EWRAM write fix | Byte writes to work RAM no longer read the word back first. Fixes the warbling audio in Golden Sun. |
 | SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
-| Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory (black screen for a few seconds), saves and cartridge hardware are used live. Before the game starts the SRAM or Flash save is backed up to `/Saves/gba/common/c_<game code><checksum>_<0-7>.sav`. |
+| Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory (black screen for a few seconds), saves and cartridge hardware are used live. |
 | Color Correction | Menu setting that applies a GBA screen curve (gamma 2.2). Works with every display mode and on the Dock. |
 | Force RTC (ROM Hacks) | K3V's RTC override, renamed so it is clear what it is for. |
 

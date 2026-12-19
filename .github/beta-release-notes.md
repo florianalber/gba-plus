@@ -1,6 +1,6 @@
 **Test build, not a release.** It adds one thing to GBA Plus v0.2.0: playing a Game Boy Advance cartridge from the Pocket's slot.
 
-> The game writes straight to the save chip in your cartridge, exactly as it would on a GBA. Before each start the core copies an SRAM or Flash save to the SD card (see below); EEPROM saves are not copied, so back those up yourself. Loading a Memory or rewinding and then saving in the game replaces the save on the cartridge.
+> The game writes straight to the save chip in your cartridge, exactly as it would on a GBA. The core does not copy the cartridge save to the SD card, so back it up yourself if it matters to you. Loading a Memory or rewinding and then saving in the game replaces the save on the cartridge.
 
 ## Install
 
@@ -9,7 +9,7 @@ Download `GBAPlus-<tag>.zip` below and merge its `Cores/` and `Platforms/` folde
 ## Try it
 
 1. Insert a GBA cartridge, open GBAPlusBeta and choose **Play Cartridge** in the file browser.
-2. The screen stays black for 2 to 6 seconds while the ROM is copied and the save is backed up, then the BIOS logo appears.
+2. The screen stays black for 2 to 6 seconds while the ROM is copied, then the BIOS logo appears.
 3. Check that your existing save loads, save in the game, quit the core, start it again and check that the new save is there.
 
 ## What works, what does not
@@ -18,7 +18,6 @@ Download `GBAPlus-<tag>.zip` below and merge its `Cores/` and `Platforms/` folde
 - SRAM, Flash and EEPROM saves go to the cartridge.
 - The cartridge's own clock, solar sensor, gyro and rumble are driven by the game directly, like the save chip. This is new and untested on hardware.
 - If the screen stays black, the cartridge was not read or the Pocket reports no Game Boy Advance cartridge in the slot (empty, or a Game Boy or Game Boy Color cartridge, which this core cannot play): clean the contacts and try again.
-- Save backup: before the game starts, an SRAM or Flash save is copied to `/Saves/gba/common/c_<game code><checksum>_<0-7>.sav`, rotating through eight files per cartridge (the digit changes about every 18 hours). If the backup fails, the game starts anyway.
 - Sleep, Memories and rewind wait until the game has finished writing its save, so a state is never taken in the middle of a save.
 - A Memory or sleep state remembers which cartridge it was made with. If you wake up or load it with a different cartridge in the slot, the core does not write to that cartridge until you reset it.
 - Setting **Protect Cartridge Save**: when on, the core never writes to the save chip. Games with SRAM or 128K Flash saves (for example the Pokémon games) still load their save and report an error when saving. Games with 64K Flash or EEPROM saves cannot read their save while it is on and start as if empty.

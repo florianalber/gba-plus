@@ -83,13 +83,7 @@ module cart_bus #(
     output reg         cs2_n      = 1'b1,
     output reg         rd_n       = 1'b1,
     output reg         wr_n       = 1'b1,
-    output wire        pins_on,         // control pins may leave their idle state
-    // ---- trace of live ROM-bus strobes (measurement builds) ----
-    output reg         ev       = 1'b0, // one clock per strobe
-    output reg         ev_write = 1'b0,
-    output reg         ev_new   = 1'b0, // the strobe followed an address latch
-    output reg  [7:0]  ev_ah    = 8'd0,
-    output reg  [15:0] ev_data  = 16'd0
+    output wire        pins_on          // control pins may leave their idle state
 );
 
     localparam int T_MAX  = (T_STROBE_SLOW > T_STROBE) ? T_STROBE_SLOW : T_STROBE;
@@ -135,7 +129,6 @@ module cart_bus #(
     // next request.
     reg dropped = 1'b0;
     reg closing = 1'b0;   // S_RELEASE after a burst: the waiting request is not answered yet
-    reg cyc_new = 1'b0;   // this live access latched its own address
 
     assign pins_on = enable || (state != S_IDLE);
 
@@ -146,7 +139,6 @@ module cart_bus #(
 
     always @(posedge clk) begin
         done <= 1'b0;
-        ev   <= 1'b0;
 
         if (wr_valid && wr_ready)
             wr_valid <= 1'b0;
@@ -196,7 +188,6 @@ module cart_bus #(
                     timer      <= TG;
                     state      <= S_SETUP;
                 end else if (req && !done) begin
-                    cyc_new  <= 1'b1;
                     op_copy  <= 1'b0;
                     op_write <= ~rnw;
                     op_sram  <= sram;
@@ -253,13 +244,6 @@ module cart_bus #(
                 wr_n <= 1'b1;
                 if (!op_write)
                     rdata <= op_sram ? {8'd0, ah_in} : ad_in;
-                if (!op_copy && !op_sram) begin
-                    ev       <= 1'b1;
-                    ev_write <= op_write;
-                    ev_new   <= cyc_new;
-                    ev_ah    <= ah_out;
-                    ev_data  <= op_write ? op_wdata : ad_in;
-                end
                 if (op_copy) begin
                     wr_valid <= 1'b1;
                     if (ad_in != block_tag)
@@ -310,7 +294,6 @@ module cart_bus #(
                     state   <= S_RELEASE;
                 end else if (req && !done) begin
                     // next halfword of the burst: the chip counts strobes
-                    cyc_new  <= 1'b0;
                     op_wdata <= wdata;
                     if (op_write) ad_out <= wdata;
                     timer <= TG;
