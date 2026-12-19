@@ -5,11 +5,11 @@ module tb;
   parameter W = 240, H = 160, GBA = 1, TN = 12;
   reg clk = 0; always #5 clk = ~clk;
   reg de = 0, vs = 0;
-  reg load_on = 0, save_phase = 0; reg [1:0] err = 0; reg [2:0] cl = 0, state = 0; reg [7:0] done = 0;
+  reg load_on = 0, save_phase = 0; reg [1:0] err = 0; reg [2:0] state = 0; reg [7:0] prog = 0;
   reg [8*TN-1:0] title;
   wire px, dim; wire [23:0] rgb;
-  screen_overlay #(.TITLE_N(TN), .GBA(GBA), .CREDIT("GBA-PLUS BY FLORIAN ALBER")) dut (.clk(clk), .ce(1'b1), .de(de), .vs(vs), .load_on(load_on), .save_phase(save_phase), .load_err(err),
-    .cells_log2(cl), .cells_done(done), .title(title), .state(state), .ovl_px(px), .ovl_rgb(rgb), .ovl_dim(dim));
+  screen_overlay #(.TITLE_N(TN), .GBA(GBA), .W(240), .H(160), .TEXT(0), .LEAN(1)) dut (.clk(clk), .ce(1'b1), .de(de), .vs(vs), .load_on(load_on), .save_phase(save_phase), .load_err(err),
+    .progress(prog), .title(title), .state(state), .ovl_px(px), .ovl_rgb(rgb), .ovl_dim(dim));
   // picture: sky gradient top, green bottom
   function [23:0] pic(input integer x, input integer y);
     begin reg [7:0] yy; yy = y; pic = y < H*2/3 ? {8'(8'd64 + yy), 8'(8'd120 + (yy >> 1)), 8'd216} : {8'd48, 8'd128, 8'd64}; end
@@ -53,13 +53,12 @@ module tb;
     state = 2; frame("", 0); frame("ind_3x.ppm", 1);
     state = 3; frame("", 0); frame("ind_05x.ppm", 1);
     state = 4; frame("", 0); frame("ind_rw.ppm", 1);
-    state = 0; load_on = 1; cl = 7; done = 37; frame("", 0); frame("load_37.ppm", 1);
+    state = 0; load_on = 1; prog = 40; frame("", 0); frame("load_15.ppm", 1);
     check(npx == W * H, "loading screen covers the picture");
-    done = 100; frame("", 0); frame("load_100.ppm", 1);
+    prog = 218; frame("", 0); frame("load_85.ppm", 1);
+    prog = 5; frame("", 0); frame("load_1.ppm", 1);
     save_phase = 1; frame("", 0); frame("load_save.ppm", 1);
-    save_phase = 0; cl = 1; done = 1; frame("", 0); frame("load_small.ppm", 1);
-    cl = 5; done = 20; frame("", 0); frame("load_32.ppm", 1);
-    err = 1; frame("", 0); frame("load_err.ppm", 1);
+    save_phase = 0; err = 1; frame("", 0); frame("load_err.ppm", 1);
     err = 2; frame("", 0); frame("load_warn.ppm", 1);
     if (errors == 0) $display("PASS"); else $display("FAILED (%0d)", errors);
     $finish;
