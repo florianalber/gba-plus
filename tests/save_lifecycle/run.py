@@ -111,8 +111,22 @@ def verify_production_contract() -> None:
     require_pattern(
         top_source,
         r"assign\s+save_snapshot_start\s*=\s*save_mem_ready\s*&&\s*"
-        r"save_load_finalized\s*&&\s*!save_load_failed\s*&&\s*!reset_n_s",
+        r"save_load_finalized\s*&&\s*!save_load_failed\s*&&\s*"
+        r"\(!reset_n_s\s*\|\|\s*backup_phase\)",
         "snapshot start remains stable throughout reset-enter copy/verify",
+    )
+    # The only other owner of the snapshot is the Game Pak save backup, which
+    # runs before the game starts: the GBA must still be held while it lasts.
+    require_pattern(
+        top_source,
+        r"assign\s+backup_phase\s*=\s*imp_start\s*&\s*imp_finished\s*&\s*~backup_done_r\s*;",
+        "the boot backup owns the snapshot only until it has ended",
+    )
+    require_pattern(
+        top_source,
+        r"wire\s+cart_boot_wait\s*=\s*\(cart_play_s\s*&\s*~\(cart_copy_done\s*&\s*"
+        r"cart_copy_ok\s*&\s*backup_done_sys\b",
+        "the GBA stays in reset until the boot backup has ended",
     )
     require_pattern(
         top_source,

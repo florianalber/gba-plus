@@ -3,6 +3,19 @@ name: Build
 on:
   push:
     branches: ['**']
+    # A tag beta-<name> also publishes the beta package as a GitHub pre-release.
+    tags: ['beta-*']
+  # Manual run: build the chosen ref and publish it as the pre-release
+  # named by beta_tag (the tag is created on the built commit).
+  workflow_dispatch:
+    inputs:
+      beta_tag:
+        description: 'Pre-release tag to create, e.g. beta-cartridge-1'
+        required: true
+        type: string
+
+env:
+  BETA_TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.beta_tag || '' }}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -153,6 +166,35 @@ jobs:
             ${{ env.PACKAGE_ZIP }}.sha256
             dist/florianalber.GBAPlus_*.provenance.json
 
+      # Same bitstream under its own core ID and archive name, so it installs
+      # next to the stable core and stays out of the openFPGA Library.
+      - name: Package beta zip
+        run: |
+          if [ -n "${BETA_TAG_INPUT}" ]; then
+            case "${BETA_TAG_INPUT}" in
+              beta-*) ;;
+              *) echo "::error::beta_tag must start with beta-"; exit 1 ;;
+            esac
+            BETA_LABEL="${BETA_TAG_INPUT}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            BETA_LABEL="${GITHUB_REF_NAME}"
+          else
+            BETA_LABEL="beta-${PACKAGE_BRANCH}"
+          fi
+          python3 scripts/make_beta_package.py "$PACKAGE_ZIP" \
+            --label "$BETA_LABEL" --output-dir dist/beta
+          echo "BETA_ZIP=dist/beta/GBAPlus-${BETA_LABEL}.zip" >> "$GITHUB_ENV"
+
+      - name: Upload beta zip
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-package
+          if-no-files-found: error
+          path: |
+            ${{ env.BETA_ZIP }}
+            ${{ env.BETA_ZIP }}.sha256
+
       - name: Extract timing closure failures
         if: always()
         run: |
@@ -207,3 +249,36 @@ jobs:
             build_output/resource-usage.json
             build_output/resource-usage.md
             build_output/reports/
+
+  beta-release:
+    name: beta pre-release
+    if: startsWith(github.ref, 'refs/tags/beta-') || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      BETA_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.beta_tag || github.ref_name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download beta zip
+        uses: actions/download-artifact@v4
+        with:
+          name: beta-package
+          path: dist/beta
+
+      - name: Create GitHub pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.BETA_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: GBA Plus ${{ env.BETA_TAG }}
+          prerelease: true
+          make_latest: false
+          files: |
+            dist/beta/GBAPlus-${{ env.BETA_TAG }}.zip
+            dist/beta/GBAPlus-${{ env.BETA_TAG }}.zip.sha256
+          body_path: .github/beta-release-notes.md

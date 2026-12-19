@@ -40,6 +40,18 @@ entity gba_top is
       load_state            : in     std_logic;
       rewind_mode           : in     std_logic := '0';              -- save_state without WRam Large (rewind snapshot)
       maxpixels             : in     std_logic;                    -- limit pixels per line
+      cart_live             : in     std_logic := '0';             -- 1 = save window and 0x0D... are served by the Game Pak in the slot
+      cart_req              : out    std_logic;
+      cart_rnw              : out    std_logic;
+      cart_sram             : out    std_logic;
+      cart_gpio             : out    std_logic;                    -- the access is a GPIO register (0x080000C4..C9), not a save
+      cart_burst            : out    std_logic;                    -- a DMA is running: EEPROM bits of one transfer share one chip select
+      cart_id               : in     std_logic_vector(13 downto 0) := (others => '0'); -- header checksum of the Game Pak in the slot
+      cart_mismatch         : out    std_logic;                    -- loaded state belongs to another Game Pak
+      cart_addr             : out    std_logic_vector(23 downto 0);
+      cart_wdata            : out    std_logic_vector(15 downto 0);
+      cart_done             : in     std_logic := '0';
+      cart_rdata            : in     std_logic_vector(15 downto 0) := (others => '0');
       specialmodule         : in     std_logic;                    -- 0 = off, 1 = use gamepak GPIO Port at address 0x080000C4..0x080000C8
       -- solar/tilt/rumble removed to save ALMs (only affects <2% of games)
       savestate_number      : in     integer;
@@ -341,7 +353,10 @@ architecture arch of gba_top is
    signal new_exact_cycle : std_logic := '0';
    signal CyclesVsync     : unsigned(31 downto 0) := (others => '0');
    signal bench_slow      : integer range 0 to 1685375 := 0;
-begin 
+begin
+
+   cart_burst <= dma_on;
+ 
 
    -- dummy modules
    igba_reservedregs : entity work.gba_reservedregs port map ( clk100, gb_bus);
@@ -655,6 +670,17 @@ begin
       GPIO_addr            => GPIO_addr,    
       GPIO_readable        => GPIO_readable,
       
+      cart_live            => cart_live,
+      cart_req             => cart_req,
+      cart_rnw             => cart_rnw,
+      cart_sram            => cart_sram,
+      cart_gpio            => cart_gpio,
+      cart_id              => cart_id,
+      cart_mismatch        => cart_mismatch,
+      cart_addr            => cart_addr,
+      cart_wdata           => cart_wdata,
+      cart_done            => cart_done,
+      cart_rdata           => cart_rdata,
       tilt                 => '0',
       AnalogTiltX          => (others => '0'),
       AnalogTiltY          => (others => '0'),

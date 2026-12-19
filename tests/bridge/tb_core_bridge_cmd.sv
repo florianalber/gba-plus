@@ -115,8 +115,86 @@ module tb_core_bridge_cmd;
         .datatable_addr(datatable_addr),
         .datatable_wren(datatable_wren),
         .datatable_data(datatable_data),
-        .datatable_q(datatable_q)
+        .datatable_q(datatable_q),
+        .target_openfile(bk_cmd_open),
+        .target_write(bk_cmd_write),
+        .target_length(32'h0001_0000),
+        .target_done(bk_cmd_done),
+        .target_err(bk_cmd_err)
     );
+
+    // Cartridge save backup: asks for "open file" and "data slot write".
+    reg         bk_start = 1'b0;
+    wire        bk_finished, bk_failed;
+    wire [31:0] bk_rd_data;
+    wire        bk_cmd_open, bk_cmd_write, bk_cmd_done;
+    wire [2:0]  bk_cmd_err;
+
+    cart_backup #(.TIMEOUT_BITS(12)) backup (
+        .clk(clk),
+        .start(bk_start),
+        .title("BPEE"),
+        .checksum(16'h1A2B),
+        .ring(3'd5),
+        .bytes(18'h1_0000),
+        .finished(bk_finished),
+        .failed(bk_failed),
+        .bridge_addr(bridge_addr),
+        .bridge_rd(bridge_rd),
+        .bridge_rd_data(bk_rd_data),
+        .cmd_open(bk_cmd_open),
+        .cmd_write(bk_cmd_write),
+        .cmd_done(bk_cmd_done),
+        .cmd_err(bk_cmd_err)
+    );
+
+    // The Pocket's side of one target command: wait for it, check its
+    // parameters, answer busy and then the result.
+    task automatic serve_target_command(
+        input [15:0] command,
+        input [31:0] param_24,
+        input [15:0] result
+    );
+        integer guard;
+    begin
+        guard = 0;
+        bridge_addr = TARGET_STATUS_ADDR;
+        while (dut.target_0 !== {16'h636D, command}) begin
+            tick();
+            guard = guard + 1;
+            if (guard > 400)
+                $fatal(1, "target command %04x was not issued (status %08x)",
+                       command, dut.target_0);
+        end
+        expect_bridge_read(TARGET_STATUS_ADDR, {16'h636D, command}, "backup target command");
+        expect_bridge_read(32'hF800_1020, 32'd20, "backup slot id");
+        expect_bridge_read(32'hF800_1024, param_24, "backup offset or struct pointer");
+        if (command == 16'h0184) begin
+            expect_bridge_read(32'hF800_1028, 32'h2000_0000, "backup data address");
+            expect_bridge_read(32'hF800_102C, 32'h0001_0000, "backup length");
+        end
+        bridge_write_word(TARGET_STATUS_ADDR, 32'h6275_0000);
+        repeat (20) tick();
+        bridge_write_word(TARGET_STATUS_ADDR, {16'h6F6B, result});
+    end
+    endtask
+
+    task automatic expect_struct_word(input integer index, input [31:0] value);
+    begin
+        // The Pocket's bridge is pipelined by one word: a transaction returns
+        // the word latched at the previous transaction's read strobe.
+        bridge_addr = 32'h2800_0000 + index * 4;
+        tick();
+        bridge_rd = 1'b1;
+        tick();
+        bridge_rd = 1'b0;
+        bridge_addr = 32'h2800_0000 + (index + 1) * 4;
+        repeat (4) tick();
+        if (bk_rd_data !== value)
+            $fatal(1, "backup struct word %0d: got %08x expected %08x",
+                   index, bk_rd_data, value);
+    end
+    endtask
 
     function automatic [31:0] byte_reverse(input [31:0] value);
     begin
@@ -344,6 +422,82 @@ module tb_core_bridge_cmd;
         bridge_write_word(TARGET_STATUS_ADDR, 32'h6F6B_0000);
         if (dut.tstate !== 2'd0)
             $fatal(1, "target Ready-to-Run completion did not return idle");
+
+        // ---- cartridge save backup: open (create), then write ----
+        // "/Saves/gba/common/c_BPEE1A2B_5.sav", first byte in bits 31:24
+        expect_struct_word(0, "/Sav");
+        expect_struct_word(1, "es/g");
+        expect_struct_word(2, "ba/c");
+        expect_struct_word(3, "ommo");
+        expect_struct_word(4, "n/c_");
+        expect_struct_word(5, "BPEE");
+        expect_struct_word(6, "1A2B");
+        expect_struct_word(7, "_5.s");
+        expect_struct_word(8, {"av", 16'd0});
+        expect_struct_word(9, 32'd0);
+        expect_struct_word(63, 32'd0);
+        expect_struct_word(64, 32'd3);          // create, resize
+        expect_struct_word(65, 32'h0001_0000);  // size
+
+        bk_start = 1'b1;
+        serve_target_command(16'h0192, 32'h2800_0000, 16'd1);   // 1: created
+        if (bk_finished || bk_failed)
+            $fatal(1, "backup ended before the write");
+        serve_target_command(16'h0184, 32'd0, 16'd0);
+        repeat (80) tick();
+        if (!bk_finished || bk_failed)
+            $fatal(1, "backup did not finish cleanly (finished=%b failed=%b)",
+                   bk_finished, bk_failed);
+        if (dut.tstate !== 2'd0)
+            $fatal(1, "backup commands did not return the target engine to idle");
+        bk_start = 1'b0;
+        repeat (8) tick();
+        if (bk_finished)
+            $fatal(1, "backup did not rearm");
+
+        // common refused: the core's own folders follow
+        bk_start = 1'b1;
+        serve_target_command(16'h0192, 32'h2800_0000, 16'd4);   // malformed path
+        expect_struct_word(2, "ba/f");
+        expect_struct_word(7, "lus/");
+        expect_struct_word(8, "BPEE");
+        serve_target_command(16'h0192, 32'h2800_0000, 16'd3);   // not found
+        expect_struct_word(7, "lusB");
+        expect_struct_word(8, "eta/");
+        expect_struct_word(9, "BPEE");
+        serve_target_command(16'h0192, 32'h2800_0000, 16'd2);
+        repeat (80) tick();
+        if (!bk_finished || !bk_failed)
+            $fatal(1, "refused open not reported (finished=%b failed=%b)",
+                   bk_finished, bk_failed);
+        if (dut.target_0[15:0] === 16'h0184)
+            $fatal(1, "write issued after a refused open");
+        bk_start = 1'b0;
+        repeat (8) tick();
+
+        // a later folder that works is written to
+        bk_start = 1'b1;
+        serve_target_command(16'h0192, 32'h2800_0000, 16'd4);
+        serve_target_command(16'h0192, 32'h2800_0000, 16'd0);
+        expect_struct_word(8, "BPEE");
+        serve_target_command(16'h0184, 32'd0, 16'd0);
+        repeat (80) tick();
+        if (!bk_finished || bk_failed)
+            $fatal(1, "backup to the second folder failed (finished=%b failed=%b)",
+                   bk_finished, bk_failed);
+        bk_start = 1'b0;
+        repeat (8) tick();
+
+        // the Pocket never answers: give up
+        bk_start = 1'b1;
+        repeat (5000) tick();
+        if (!bk_finished || !bk_failed)
+            $fatal(1, "missing answer not reported (finished=%b failed=%b)",
+                   bk_finished, bk_failed);
+        // leave the target engine idle for what follows
+        bridge_write_word(TARGET_STATUS_ADDR, 32'h6F6B_0000);
+        bk_start = 1'b0;
+        repeat (8) tick();
 
         // Verify both command decoding and readback byte order in little-endian
         // bridge mode. Pointer writes must not alter the APF constants.

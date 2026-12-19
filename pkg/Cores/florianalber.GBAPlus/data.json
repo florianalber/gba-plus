@@ -40,6 +40,16 @@
         "nonvolatile": true,
         "address": "0x21000000",
         "size_exact": 16
+      },
+      {
+        "name": "Cartridge Save Backup",
+        "id": 20,
+        "required": false,
+        "parameters": "0x0",
+        "extensions": ["sav"],
+        "address": "0x70000000",
+        "size_maximum": "0x20000",
+        "deferload": true
       }
     ]
   }
