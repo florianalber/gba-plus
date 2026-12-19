@@ -45,7 +45,8 @@ module cart_backup #(
 
     // parameter struct for "open file", read by the Pocket
     input  wire [31:0] bridge_addr,
-    output wire [31:0] bridge_rd_data,
+    input  wire        bridge_rd,
+    output reg  [31:0] bridge_rd_data = 32'd0,
 
     // target commands
     output reg         cmd_open = 0,
@@ -89,7 +90,12 @@ module cart_backup #(
     else if (widx == 7'd64)       word = 32'd3;                 // create, resize
     else if (widx == 7'd65)       word = {14'd0, bytes};
   end
-  assign bridge_rd_data = word;
+  // The bridge answers a read with the word latched at the previous read
+  // strobe (the Pocket primes with a repeated first address). A word chosen
+  // from the current address instead arrives one word early, and the Pocket
+  // then sees the path from its second word on: "malformed path".
+  always @(posedge clk)
+    if (bridge_rd && bridge_addr[31:24] == 8'h28) bridge_rd_data <= word;
 
   localparam [2:0] IDLE = 0, OPEN = 1, OPEN_WAIT = 2, WRITE = 3, WRITE_WAIT = 4, DONE = 5;
   reg [2:0] state = IDLE;

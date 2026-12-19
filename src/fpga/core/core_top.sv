@@ -1506,6 +1506,7 @@ cart_backup backup (
     .finished       ( bk_finished_74 ),
     .failed         ( bk_failed_74 ),
     .bridge_addr    ( bridge_addr ),
+    .bridge_rd      ( bridge_rd ),
     .bridge_rd_data ( bk_bridge_rd_data ),
     .cmd_open       ( bk_cmd_open ),
     .cmd_write      ( bk_cmd_write ),

@@ -140,6 +140,7 @@ module tb_core_bridge_cmd;
         .finished(bk_finished),
         .failed(bk_failed),
         .bridge_addr(bridge_addr),
+        .bridge_rd(bridge_rd),
         .bridge_rd_data(bk_rd_data),
         .cmd_open(bk_cmd_open),
         .cmd_write(bk_cmd_write),
@@ -180,8 +181,15 @@ module tb_core_bridge_cmd;
 
     task automatic expect_struct_word(input integer index, input [31:0] value);
     begin
+        // The Pocket's bridge is pipelined by one word: a transaction returns
+        // the word latched at the previous transaction's read strobe.
         bridge_addr = 32'h2800_0000 + index * 4;
         tick();
+        bridge_rd = 1'b1;
+        tick();
+        bridge_rd = 1'b0;
+        bridge_addr = 32'h2800_0000 + (index + 1) * 4;
+        repeat (4) tick();
         if (bk_rd_data !== value)
             $fatal(1, "backup struct word %0d: got %08x expected %08x",
                    index, bk_rd_data, value);
