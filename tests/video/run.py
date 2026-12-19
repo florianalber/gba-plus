@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run raster phase-lock and color correction regressions for the video path."""
+"""Run raster phase-lock, frame blending and color correction regressions for the video path."""
 
 from __future__ import annotations
 
@@ -46,6 +46,18 @@ def main() -> int:
             for p in params:
                 cmd += ["-P", f"{TOP}.{p}"]
             cmd += [str(TEST_DIR / f"{TOP}.sv"), "src/fpga/core/video_adapter.sv",
+                    "src/fpga/core/screen_overlay.sv", "src/fpga/core/screen_overlay_rom.sv"]
+            run(cmd)
+            run([vvp, "-n", out, "-none"])
+
+        # Frame blending with the previous frame in PSRAM: moving and static picture.
+        for name, params in (("blend", ()), ("blend-static", ("STATIC=1",))):
+            out = str(Path(tmp) / f"{name}.vvp")
+            cmd = [iverilog, "-g2012", "-o", out]
+            for p in params:
+                cmd += ["-P", f"tb_frame_blend.{p}"]
+            cmd += [str(TEST_DIR / "tb_frame_blend.sv"), str(TEST_DIR / "psram_async_model.sv"),
+                    "src/fpga/core/video_adapter.sv", "src/fpga/core/frame_blend_psram.sv",
                     "src/fpga/core/screen_overlay.sv", "src/fpga/core/screen_overlay_rom.sv"]
             run(cmd)
             run([vvp, "-n", out, "-none"])
