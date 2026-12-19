@@ -66,6 +66,7 @@ module cart_bus #(
     input  wire        req,             // level until done; none during a copy
     input  wire        rnw,
     input  wire        sram,            // 1: save bus (/CS2), 0: ROM bus
+    input  wire        burst,           // a DMA runs: ROM-bus accesses keep /CS low
     input  wire [23:0] addr,            // ROM bus: halfword address; save: [15:0]
     input  wire [15:0] wdata,
     output reg         done       = 1'b0,
@@ -100,7 +101,8 @@ module cart_bus #(
                      S_TURN    = 3'd3,   // AD released (read) or carries data
                      S_STROBE  = 3'd4,   // /RD or /WR low
                      S_RECOVER = 3'd5,   // strobe high again
-                     S_RELEASE = 3'd6;   // chip select high, pins released
+                     S_RELEASE = 3'd6,   // chip select high, pins released
+                     S_OPEN    = 3'd7;   // ROM-bus /CS held low between accesses of a burst
 
     reg [2:0]        state = S_IDLE;
     reg [T_BITS-1:0] timer = '0;
@@ -126,6 +128,7 @@ module cart_bus #(
     // the request drops; the cycle still completes, but must not answer the
     // next request.
     reg dropped = 1'b0;
+    reg closing = 1'b0;   // S_RELEASE after a burst: the waiting request is not answered yet
 
     assign pins_on = enable || (state != S_IDLE);
 
@@ -148,7 +151,7 @@ module cart_bus #(
         if (!timer_done)
             timer <= timer - 1'b1;
 
-        if (state == S_IDLE)
+        if (state == S_IDLE || state == S_OPEN)
             dropped <= 1'b0;
         else if (!op_copy && !req)
             dropped <= 1'b1;
@@ -265,6 +268,11 @@ module cart_bus #(
                     rd_n  <= 1'b0;
                     timer <= TS;
                     state <= S_STROBE;
+                end else if (!op_copy && !op_sram && burst && enable) begin
+                    // EEPROM: every bit of one DMA transfer is a strobe of one
+                    // chip select; the chip drops the command when /CS rises.
+                    done  <= req && !dropped;
+                    state <= S_OPEN;
                 end else begin
                     cs_n  <= 1'b1;
                     cs2_n <= 1'b1;
@@ -275,9 +283,30 @@ module cart_bus #(
                 end
             end
 
+            S_OPEN: begin
+                if (!burst || !enable || (req && !done && (sram || op_write == rnw))) begin
+                    // the burst is over, or another kind of access follows
+                    cs_n    <= 1'b1;
+                    ad_oe   <= 1'b0;
+                    ah_oe   <= 1'b0;
+                    closing <= 1'b1;
+                    timer   <= TG;
+                    state   <= S_RELEASE;
+                end else if (req && !done) begin
+                    // next halfword of the burst: the chip counts strobes
+                    op_wdata <= wdata;
+                    if (op_write) ad_out <= wdata;
+                    timer <= TG;
+                    state <= S_TURN;
+                end
+            end
+
             S_RELEASE: if (timer_done) begin
-                state <= S_IDLE;
-                if (!op_copy) begin
+                state   <= S_IDLE;
+                closing <= 1'b0;
+                if (closing) begin
+                    // the request that ended the burst starts its own cycle
+                end else if (!op_copy) begin
                     // No answer for a request the memory mux has withdrawn.
                     done <= req && !dropped;
                 end else if (!enable) begin

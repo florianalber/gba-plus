@@ -416,17 +416,17 @@ module tb_core_bridge_cmd;
             $fatal(1, "target Ready-to-Run completion did not return idle");
 
         // ---- cartridge save backup: open (create), then write ----
-        // "/Saves/gba/florianalber.GBAPlus/BPEE1A2B_5.sav", first byte in bits 31:24
+        // "/Saves/gba/common/c_BPEE1A2B_5.sav", first byte in bits 31:24
         expect_struct_word(0, "/Sav");
         expect_struct_word(1, "es/g");
-        expect_struct_word(2, "ba/f");
-        expect_struct_word(3, "lori");
-        expect_struct_word(7, "lus/");
-        expect_struct_word(8, "BPEE");
-        expect_struct_word(9, "1A2B");
-        expect_struct_word(10, "_5.s");
-        expect_struct_word(11, {"av", 16'd0});
-        expect_struct_word(12, 32'd0);
+        expect_struct_word(2, "ba/c");
+        expect_struct_word(3, "ommo");
+        expect_struct_word(4, "n/c_");
+        expect_struct_word(5, "BPEE");
+        expect_struct_word(6, "1A2B");
+        expect_struct_word(7, "_5.s");
+        expect_struct_word(8, {"av", 16'd0});
+        expect_struct_word(9, 32'd0);
         expect_struct_word(63, 32'd0);
         expect_struct_word(64, 32'd3);          // create, resize
         expect_struct_word(65, 32'h0001_0000);  // size
@@ -447,18 +447,16 @@ module tb_core_bridge_cmd;
         if (bk_finished)
             $fatal(1, "backup did not rearm");
 
-        // the Pocket refuses the first folder: the beta folder is next
+        // common refused: the core's own folders follow
         bk_start = 1'b1;
         serve_target_command(16'h0192, 32'h2800_0000, 16'd4);   // malformed path
+        expect_struct_word(2, "ba/f");
+        expect_struct_word(7, "lus/");
+        expect_struct_word(8, "BPEE");
+        serve_target_command(16'h0192, 32'h2800_0000, 16'd3);   // not found
         expect_struct_word(7, "lusB");
         expect_struct_word(8, "eta/");
         expect_struct_word(9, "BPEE");
-        serve_target_command(16'h0192, 32'h2800_0000, 16'd3);   // not found
-        // then common, with the old name
-        expect_struct_word(3, "ommo");
-        expect_struct_word(4, "n/c_");
-        expect_struct_word(5, "BPEE");
-        expect_struct_word(8, {"av", 16'd0});
         serve_target_command(16'h0192, 32'h2800_0000, 16'd2);
         repeat (80) tick();
         if (!bk_finished || !bk_failed)
@@ -472,8 +470,8 @@ module tb_core_bridge_cmd;
         // a later folder that works is written to
         bk_start = 1'b1;
         serve_target_command(16'h0192, 32'h2800_0000, 16'd4);
-        serve_target_command(16'h0192, 32'h2800_0000, 16'd0);   // beta folder exists
-        expect_struct_word(9, "BPEE");
+        serve_target_command(16'h0192, 32'h2800_0000, 16'd0);
+        expect_struct_word(8, "BPEE");
         serve_target_command(16'h0184, 32'd0, 16'd0);
         repeat (80) tick();
         if (!bk_finished || bk_failed)

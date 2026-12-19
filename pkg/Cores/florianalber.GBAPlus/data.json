@@ -45,7 +45,7 @@
         "name": "Cartridge Save Backup",
         "id": 20,
         "required": false,
-        "parameters": "0x2",
+        "parameters": "0x0",
         "extensions": ["sav"],
         "address": "0x28000000",
         "size_maximum": "0x20000",

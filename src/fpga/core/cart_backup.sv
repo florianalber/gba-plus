@@ -13,23 +13,24 @@
 //
 //   <folder><game code, 4 characters><header checksum, 4 hex digits>_<ring>.sav
 //
-// for example /Saves/gba/florianalber.GBAPlus/BPEE1A2B_3.sav. "ring" is a
-// digit 0-7 taken from the clock, so a cartridge keeps up to eight backups
-// and a broken save cannot overwrite all of them at once.
+// for example /Saves/gba/common/c_BPEE1A2B_3.sav. "ring" is a digit 0-7 taken
+// from the clock, so a cartridge keeps up to eight backups and a broken save
+// cannot overwrite all of them at once.
 //
-// The Pocket refused /Saves/gba/common/ with "malformed path", so the core's
-// own folders come first: the release core, then the beta core (the same
-// bitstream runs under both IDs), and common last. A folder that the Pocket
-// refuses for any reason moves on to the next one.
+// The slot must not be marked core-specific (data.json parameter bit 1): the
+// Pocket then accepts only the core's own folder and answered "malformed
+// path" for common. common exists on every card; the core's own folders are
+// only tried if it is refused (the same bitstream runs as release and beta
+// core), and only exist once the Pocket has created them.
 //
 // Everything here runs on clk_74a, like the bridge.
 
 `default_nettype none
 
 module cart_backup #(
-    parameter         FOLDER0  = "/Saves/gba/florianalber.GBAPlus/",      // each a multiple of
-    parameter         FOLDER1  = "/Saves/gba/florianalber.GBAPlusBeta/",  // four characters
-    parameter         FOLDER2  = "/Saves/gba/common/c_",
+    parameter         FOLDER0  = "/Saves/gba/common/c_",                  // each a multiple of
+    parameter         FOLDER1  = "/Saves/gba/florianalber.GBAPlus/",      // four characters
+    parameter         FOLDER2  = "/Saves/gba/florianalber.GBAPlusBeta/",
     parameter integer TIMEOUT_BITS = 28          // gives up after 2^TIMEOUT_BITS clocks (3.6 s)
 ) (
     input  wire        clk,

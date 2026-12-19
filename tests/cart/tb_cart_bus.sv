@@ -32,7 +32,8 @@ module tb_cart_bus;
     wire [15:0] wr_data;
     wire [25:0] rom_end;
     wire [127:0] hdr_text;
-    reg         req = 0, rnw = 1, sram = 0;
+    reg         req = 0, rnw = 1, sram = 0, burst = 0;
+    integer     cs_falls = 0;
     reg  [23:0] addr = 0;
     reg  [15:0] wdata = 0;
     wire        done;
@@ -66,7 +67,7 @@ module tb_cart_bus;
         .copy_start(copy_start), .copy_busy(copy_busy), .copy_done(copy_done),
         .copy_ok(copy_ok), .wr_valid(wr_valid), .wr_ready(wr_ready),
         .wr_addr(wr_addr), .wr_data(wr_data), .rom_end(rom_end), .hdr_text(hdr_text),
-        .req(req), .rnw(rnw), .sram(sram), .addr(addr), .wdata(wdata),
+        .req(req), .rnw(rnw), .sram(sram), .burst(burst), .addr(addr), .wdata(wdata),
         .done(done), .rdata(rdata),
         .ad_out(ad_out), .ad_oe(ad_oe), .ad_in(ad_bus),
         .ah_out(ah_out), .ah_oe(ah_oe), .ah_in(ah_bus),
@@ -120,6 +121,7 @@ module tb_cart_bus;
             if (!ad_oe_q || !ah_oe_q || ad_q !== ad_bus || ah_q !== ah_bus)
                 fail("address not stable at /CS");
             rom_ptr <= {ah_bus, ad_bus};
+            cs_falls = cs_falls + 1;
         end
         if (cs2_q && !cs2_n && (!ad_oe_q || ad_q !== ad_bus))
             fail("address not stable at /CS2");
@@ -244,6 +246,32 @@ module tb_cart_bus;
             if (rom_wr_last !== 16'hBEEF || rom_wr_addr !== 24'h800000) fail("ROM-bus write");
             live(1, 0, 24'h800000, 16'h0, r);
             if (r !== 16'hBEEF) fail("ROM-bus read");
+
+            // EEPROM: one DMA transfer is one chip select. Three bits written
+            // and two read in two bursts; /CS falls once per burst.
+            cs_falls = 0;
+            burst <= 1;
+            live(0, 0, 24'hFFFF80, 16'h0001, r);
+            live(0, 0, 24'hFFFF81, 16'h0000, r);
+            live(0, 0, 24'hFFFF82, 16'h0001, r);
+            if (cs_n) fail("/CS rose inside a burst");
+            if (cs_falls != 1) fail("burst write relatched the address");
+            if (rom_wr_last !== 16'h0001 || rom_wr_addr !== 24'hFFFF80) fail("burst write data");
+            repeat (3) @(posedge clk);
+            burst <= 0;
+            repeat (10) @(posedge clk);
+            if (!cs_n) fail("/CS still low after the burst");
+            burst <= 1;
+            live(1, 0, 24'h000010, 16'h0, r);
+            if (r !== rom[16'h0010]) fail("burst read 1");
+            live(1, 0, 24'h000011, 16'h0, r);
+            if (r !== rom[16'h0011]) fail("burst read 2");
+            // a save access inside a burst closes it and is still served
+            live(1, 1, 24'h000042, 16'h0, r);
+            if (cs_falls != 2) fail("read burst relatched the address");
+            burst <= 0;
+            repeat (10) @(posedge clk);
+            if (!cs_n || !cs2_n) fail("chip select low after mixed burst");
 
             // A request withdrawn half way (memory mux reset) gets no answer,
             // and the next request gets its own data, not the stale one.

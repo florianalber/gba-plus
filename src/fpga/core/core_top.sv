@@ -1390,7 +1390,7 @@ wire        cart_enable = cart_play_s & reset_n_s & pll_core_locked;
 wire        cart_copy_done;
 wire        cart_copy_ok;
 wire        cart_wr_valid;
-wire        cart_req, cart_rnw, cart_sram, cart_gpio, cart_done;
+wire        cart_req, cart_rnw, cart_sram, cart_gpio, cart_done, cart_burst;
 wire [13:0] cart_id;
 wire        cart_mismatch;
 wire [23:0] cart_addr;
@@ -1439,6 +1439,7 @@ cart_bus cart (
     .req        ( imp_active ? imp_req : (cart_req & cart_req_q) ),  // one clock late: cart_block is valid
     .rnw        ( imp_active ? imp_rnw : (cart_rnw | cart_block) ),
     .sram       ( imp_active | cart_sram ),
+    .burst      ( ~imp_active & cart_burst ),
     .addr       ( imp_active ? {8'd0, imp_addr} : cart_addr ),
     .wdata      ( imp_active ? {8'd0, imp_wdata} : cart_wdata ),
     .done       ( cart_done ),
@@ -2272,6 +2273,7 @@ gba_top #(
     .cart_rnw            ( cart_rnw ),
     .cart_sram           ( cart_sram ),
     .cart_gpio           ( cart_gpio ),
+    .cart_burst          ( cart_burst ),
     .cart_id             ( cart_id ),
     .cart_mismatch       ( cart_mismatch ),
     .cart_addr           ( cart_addr ),
