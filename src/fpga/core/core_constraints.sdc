@@ -136,29 +136,6 @@ set_max_delay $CRAM0_CLK_SYS_PERIOD_NS -from $cram0_input_ports -to $clk_sys_clo
 set_min_delay 0.000 -from $cram0_input_ports -to $clk_sys_clock
 
 # ============================================================
-# CRAM1 Timing Constraints
-# ============================================================
-# cram1 keeps the previous video frame for frame blending
-# (frame_blend_psram.sv). It is driven like cram0: asynchronous mode, address
-# and CE# two clk_sys cycles before ADV# rises, address held one more cycle,
-# read data sampled by clk_sys. The same FPGA-side budgets apply.
-set cram1_addr_output_ports [get_ports {cram1_a[*] cram1_dq[*]}]
-set cram1_ce_output_ports [get_ports {cram1_ce0_n cram1_ce1_n}]
-set cram1_adv_output_port [get_ports {cram1_adv_n}]
-set cram1_other_output_ports [get_ports {cram1_clk cram1_cre cram1_lb_n cram1_oe_n cram1_ub_n cram1_we_n}]
-set cram1_output_ports [get_ports {cram1_a[*] cram1_adv_n cram1_ce0_n cram1_ce1_n cram1_clk cram1_cre cram1_dq[*] cram1_lb_n cram1_oe_n cram1_ub_n cram1_we_n}]
-set cram1_input_ports [get_ports {cram1_dq[*]}]
-
-set_max_delay $CRAM0_ADDR_OUTPUT_MAX_NS -from $clk_sys_clock -to $cram1_addr_output_ports
-set_max_delay $CRAM0_CE_OUTPUT_MAX_NS -from $clk_sys_clock -to $cram1_ce_output_ports
-set_max_delay $CRAM0_ADV_OUTPUT_MAX_NS -from $clk_sys_clock -to $cram1_adv_output_port
-set_max_delay $CRAM0_OTHER_OUTPUT_MAX_NS -from $clk_sys_clock -to $cram1_other_output_ports
-set_min_delay 0.000 -from $clk_sys_clock -to $cram1_output_ports
-
-set_max_delay $CRAM0_CLK_SYS_PERIOD_NS -from $cram1_input_ports -to $clk_sys_clock
-set_min_delay 0.000 -from $cram1_input_ports -to $clk_sys_clock
-
-# ============================================================
 # Asynchronous SRAM snapshot timing coverage
 # ============================================================
 # SRAM: AS6C2016-55BIN, 128Kx16, 55 ns asynchronous access. The snapshot
