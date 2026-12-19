@@ -251,7 +251,10 @@ module video_adapter (
         .TITLE_N  ( 12 ),
         .GBA      ( 1 ),
         .CRED_N   ( 25 ),
-        .CREDIT   ( "GBA-PLUS BY FLORIAN ALBER" )
+        .CREDIT   ( "GBA-PLUS BY FLORIAN ALBER" ),
+        .W        ( 240 ),       // fixed size and grid: saves the layout logic
+        .H        ( 160 ),
+        .FIXED_CL ( 7 )          // 128 blocks of 256 KiB over 32 MiB; load_cells_log2 is ignored
     ) overlay (
         .clk        ( clk_vid ),
         .ce         ( vid_ce ),
