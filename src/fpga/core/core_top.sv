@@ -1385,8 +1385,7 @@ synch_3 s_core_reset(core_reset, core_reset_s, clk_sys);
 // to the save window and to 0x0D... (EEPROM) straight to the cartridge.
 wire        osnotify_cart_play;
 wire        osnotify_cart_sel;
-wire [4:0]  osnotify_cart_raw;
-wire [31:0] cart_game_code;
+wire [127:0] cart_hdr_text;     // header 0xA0..0xAF: title, game code
 wire        cart_enable = cart_play_s & reset_n_s & pll_core_locked;
 wire        cart_copy_done;
 wire        cart_copy_ok;
@@ -1407,7 +1406,8 @@ wire        cart_sel_s;
 // either, whatever its notice said.
 wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) & ~cart_play_s;
 // The game starts once the save chip has been read and written to a file on
-// the SD card. DIAGNOSTIC: a failed backup keeps the loading screen up.
+// the SD card. A failed backup shows red blocks for about 2.7 s, then the game
+// starts anyway: the cartridge itself is untouched.
 wire        backup_done_sys;
 wire        backup_ok_sys;
 wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys & backup_ok_sys)) | cart_nopak;
@@ -1429,7 +1429,7 @@ cart_bus cart (
     .copy_done  ( cart_copy_done ),
     .copy_ok    ( cart_copy_ok ),
     .cart_id    ( cart_id ),
-    .game_code  ( cart_game_code ),
+    .hdr_text   ( cart_hdr_text ),
     .wr_valid   ( cart_wr_valid ),
     .wr_ready   ( cart_wr_ready ),
     .wr_addr    ( cart_copy_addr ),
@@ -1483,16 +1483,19 @@ cart_save_import save_import (
 wire bk_start_74, bk_finished_74, bk_finished_s, bk_failed_74, bk_failed_s;
 wire bk_cmd_open, bk_cmd_write, bk_cmd_done;
 wire [2:0] bk_cmd_err;
-wire [3:0] bk_diag_74;
 reg  backup_done_r = 1'b0;
 reg  backup_fail_r = 1'b0;      // cart_backup drops its own flag with start
+reg  [27:0] backup_fail_hold = 28'd0;
 assign backup_done_sys = backup_done_r;
-assign backup_ok_sys   = ~backup_fail_r;
+assign backup_ok_sys   = ~backup_fail_r | &backup_fail_hold;
 assign backup_phase    = imp_start & imp_finished & ~backup_done_r;
 always @(posedge clk_sys) begin
     if (!imp_start) begin
-        backup_done_r <= 1'b0;
-        backup_fail_r <= 1'b0;
+        backup_done_r    <= 1'b0;
+        backup_fail_r    <= 1'b0;
+        backup_fail_hold <= 28'd0;
+    end else if (backup_fail_r && !(&backup_fail_hold)) begin
+        backup_fail_hold <= backup_fail_hold + 1'b1;
     end else if (bk_finished_s && !backup_done_r) begin
         backup_done_r <= 1'b1;
         backup_fail_r <= bk_failed_s;
@@ -1505,13 +1508,12 @@ synch_3 s_bk_failed(bk_failed_74, bk_failed_s, clk_sys);
 cart_backup backup (
     .clk            ( clk_74a ),
     .start          ( bk_start_74 & save_snapshot_ready_74 ),
-    .title          ( cart_game_code ),
+    .title          ( cart_hdr_text[31:0] ),
     .checksum       ( {2'b00, cart_id} ),
     .ring           ( rtc_epoch_seconds[18:16] ),
     .bytes          ( flash_1m_s ? 18'h2_0000 : 18'h1_0000 ),
     .finished       ( bk_finished_74 ),
     .failed         ( bk_failed_74 ),
-    .diag           ( bk_diag_74 ),
     .bridge_addr    ( bridge_addr ),
     .bridge_rd_data ( bk_bridge_rd_data ),
     .cmd_open       ( bk_cmd_open ),
@@ -1828,7 +1830,6 @@ core_bridge_cmd icb (
     .osnotify_inmenu        ( osnotify_inmenu ),
     .osnotify_cart_play     ( osnotify_cart_play ),
     .osnotify_cart_sel      ( osnotify_cart_sel ),
-    .osnotify_cart_raw      ( osnotify_cart_raw ),
 
     .datatable_addr         ( datatable_addr ),
     .datatable_wren         ( datatable_wren ),
@@ -1987,6 +1988,7 @@ wire [15:0] pixel_out_addr;
 wire [14:0] pixel_out_data;
 wire        pixel_out_we;
 wire        video_lock_en;   // raster phase lock, off during fast-forward (assigned in Section 6)
+reg  [2:0]  ind_state = 3'd0; // icon in the picture: 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind (Section 6)
 
 video_adapter video_out (
     .clk_sys    ( clk_sys ),
@@ -1999,21 +2001,14 @@ video_adapter video_out (
     .lock_enable( video_lock_en ),
     .shade_mode ( color_mode_vid ),
 
-    // Diagnostic build: the cells also show while the GBA is in reset for
-    // any other reason, so a ROM file that does not start is covered too.
-    .load_on    ( cart_boot_wait | cart_mismatch | reset_gba ),
-    .load_diag  ( {osnotify_cart_raw,                       // seen, picked, power, GBA pak, adapter 0
-                   cart_play_s, dataslot_allcomplete_s, cart_copy_done, cart_copy_ok,
-                   save_mem_ready, ~(rtc_required_sys & ~rtc_init_done), ~reset_gba,
-                   cart_rom_end[25:22],                     // ROM size found, in 4 MiB steps
-                   imp_finished,                            // save chip read into the save RAM
-                   save_snapshot_ready,                     // export snapshot of it is ready
-                   backup_done_r,                           // backup attempt has ended
-                   ~backup_fail_r,                          // ... without an error
-                   bk_diag_74} ),                           // on error: 1 = during the write, then the result code
-    .load_err   ( (cart_copy_done & ~cart_copy_ok) | cart_mismatch | cart_nopak | backup_fail_r ),
-    .load_warn  ( cart_nopak ),
-    .load_prog  ( cart_copy_addr[24:17] ),
+    .ind_state       ( ind_state ),
+    .load_on         ( cart_boot_wait | cart_mismatch ),
+    .load_save       ( imp_active | backup_phase ),   // save chip read and written to the SD card
+    .load_err        ( ((cart_copy_done & ~cart_copy_ok) | cart_mismatch | backup_fail_r) ? 2'd1 :
+                       cart_nopak ? 2'd2 : 2'd0 ),
+    .load_cells_log2 ( 3'd7 ),                         // 128 blocks of 256 KiB over the 32 MiB window
+    .load_cells_done ( {1'b0, cart_copy_addr[24:18]} ),
+    .load_title      ( cart_hdr_text[127:32] ),        // header 0xA0..0xAB
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),
@@ -2114,6 +2109,12 @@ assign video_lock_en = ~fast_forward;
 
 // Fast-forward is always silent: the sound engine runs sped up there, and
 // neither the raised pitch nor a time-stretched version was good enough.
+// Icon in the top right corner while Fast Forward, slow motion or rewind is on (video_adapter.sv)
+always @(posedge clk_sys)
+    ind_state <= rewind_active  ? 3'd4 :
+                 !fast_forward  ? 3'd0 :
+                 ff_speed_s == 2'd0 ? 3'd3 : ff_speed_s == 2'd2 ? 3'd2 : 3'd1;
+
 assign ff_audio_l = (fast_forward || rewind_active) ? 16'h0 : sound_out_left;
 assign ff_audio_r = (fast_forward || rewind_active) ? 16'h0 : sound_out_right;
 

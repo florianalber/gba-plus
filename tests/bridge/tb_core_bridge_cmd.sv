@@ -126,7 +126,6 @@ module tb_core_bridge_cmd;
     // Cartridge save backup: asks for "open file" and "data slot write".
     reg         bk_start = 1'b0;
     wire        bk_finished, bk_failed;
-    wire [3:0]  bk_diag;
     wire [31:0] bk_rd_data;
     wire        bk_cmd_open, bk_cmd_write, bk_cmd_done;
     wire [2:0]  bk_cmd_err;
@@ -140,7 +139,6 @@ module tb_core_bridge_cmd;
         .bytes(18'h1_0000),
         .finished(bk_finished),
         .failed(bk_failed),
-        .diag(bk_diag),
         .bridge_addr(bridge_addr),
         .bridge_rd_data(bk_rd_data),
         .cmd_open(bk_cmd_open),
@@ -453,9 +451,9 @@ module tb_core_bridge_cmd;
         bk_start = 1'b1;
         serve_target_command(16'h0192, 32'h2800_0000, 16'd2);
         repeat (80) tick();
-        if (!bk_finished || !bk_failed || bk_diag !== 4'b0010)
-            $fatal(1, "refused open not reported (finished=%b failed=%b diag=%b)",
-                   bk_finished, bk_failed, bk_diag);
+        if (!bk_finished || !bk_failed)
+            $fatal(1, "refused open not reported (finished=%b failed=%b)",
+                   bk_finished, bk_failed);
         if (dut.target_0[15:0] === 16'h0184)
             $fatal(1, "write issued after a refused open");
         bk_start = 1'b0;
@@ -464,9 +462,9 @@ module tb_core_bridge_cmd;
         // the Pocket never answers: give up
         bk_start = 1'b1;
         repeat (5000) tick();
-        if (!bk_finished || !bk_failed || bk_diag !== 4'b0111)
-            $fatal(1, "missing answer not reported (finished=%b failed=%b diag=%b)",
-                   bk_finished, bk_failed, bk_diag);
+        if (!bk_finished || !bk_failed)
+            $fatal(1, "missing answer not reported (finished=%b failed=%b)",
+                   bk_finished, bk_failed);
         // leave the target engine idle for what follows
         bridge_write_word(TARGET_STATUS_ADDR, 32'h6F6B_0000);
         bk_start = 1'b0;

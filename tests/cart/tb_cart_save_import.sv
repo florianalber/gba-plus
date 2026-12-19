@@ -45,7 +45,7 @@ module tb_cart_save_import;
     ) bus (
         .clk(clk), .enable(1'b1),
         .copy_start(1'b0), .copy_busy(), .copy_done(), .copy_ok(), .cart_id(),
-        .game_code(), .wr_valid(), .wr_ready(1'b1), .wr_addr(), .wr_data(),
+        .hdr_text(), .wr_valid(), .wr_ready(1'b1), .wr_addr(), .wr_data(),
         .rom_end(),
         .req(imp_req), .rnw(imp_rnw), .sram(1'b1), .addr({8'd0, imp_addr}),
         .wdata({8'd0, imp_wdata}), .done(done), .rdata(rdata),

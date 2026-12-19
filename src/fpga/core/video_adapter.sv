@@ -40,13 +40,15 @@ module video_adapter (
     // Color correction mode (clk_vid domain): 0 = off, 1..4 = modes
     input  wire [2:0]  shade_mode,
 
-    // Loading display (clk_sys domain): replaces the picture by a bar on
-    // black while a cartridge is being copied. Red full-width bar on error.
+    // Pictures the core draws itself (screen_overlay.sv), any clock domain, sampled once per frame:
+    // the Fast Forward / rewind icon and the loading screen for a physical cartridge.
+    input  wire [2:0]  ind_state,     // 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind
     input  wire        load_on,
-    input  wire        load_err,
-    input  wire        load_warn,     // with load_err: yellow instead of red (no GBA Game Pak reported)
-    input  wire [7:0]  load_prog,     // bar length in pixels
-    input  wire [23:0] load_diag,     // diagnostic cells above the bar, bit 23 leftmost: green = 1, red = 0
+    input  wire        load_save,     // the save is being written to the SD card
+    input  wire [1:0]  load_err,      // 0 fine, 1 failed (red), 2 warning (yellow)
+    input  wire [2:0]  load_cells_log2,
+    input  wire [7:0]  load_cells_done,
+    input  wire [95:0] load_title,    // header 0xA0..0xAB, first character in the top byte
 
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
@@ -185,38 +187,6 @@ module video_adapter (
             pixel_read <= framebuffer[read_addr];
     end
 
-    // === Loading display ===
-    // load_prog only ever grows slowly and a torn sample shows for one
-    // frame at most, so it is sampled without a handshake.
-    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
-    reg [1:0] load_on_sync  = 2'b00;
-    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
-    reg [1:0] load_err_sync = 2'b00;
-    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
-    reg [1:0] load_warn_sync = 2'b00;
-    reg [7:0] load_prog_vid = 8'd0;
-    reg       load_bar      = 1'b0;
-    reg       load_cell     = 1'b0;
-    reg       load_cell_on  = 1'b0;
-    always @(posedge clk_vid) begin
-        load_on_sync  <= {load_on_sync[0], load_on};
-        load_err_sync <= {load_err_sync[0], load_err};
-        load_warn_sync <= {load_warn_sync[0], load_warn};
-        if (h_count == 0)
-            load_prog_vid <= load_prog;
-        // same clock as the framebuffer read, so it lines up with pixel_read
-        // 24 cells of 8 pixels in lines 136..143, one pixel gap between cells
-        load_cell    <= (v_count[7:3] == 5'd17) && (h_count[7:3] < 5'd24) && (h_count[2:0] != 3'd7);
-        load_cell_on <= load_diag[5'd23 - h_count[7:3]];
-        load_bar <= (v_count[7:2] == 6'd39) &&                 // lines 156..159
-                    (load_err_sync[1] || h_count[7:0] <= (load_prog_vid | 8'h07));
-    end
-    wire [14:0] pixel_shown = !load_on_sync[1] ? pixel_read :
-                              load_cell        ? (load_cell_on ? 15'h03E0 : 15'h7C00) :
-                              !load_bar        ? 15'h0000 :
-                              !load_err_sync[1] ? 15'h7FFF :
-                              load_warn_sync[1] ? 15'h7FE0 : 15'h7C00;
-
     // === Color correction (clk_vid domain) ===
     // Free-running pipeline with a fixed latency of SHADE_LAT clocks. In
     // mode 0 it passes the raw color through, expanded to 6 bits/channel.
@@ -233,7 +203,7 @@ module video_adapter (
         .pixel_in_2x    ( 0 ),
         .pixel_in_y     ( 0 ),
         .pixel_in_addr  ( 0 ),
-        .pixel_in_data  ( pixel_shown ),
+        .pixel_in_data  ( pixel_read ),
         .pixel_in_we    ( 1'b0 ),
         .pixel_out_x    ( ),
         .pixel_out_2x   ( ),
@@ -271,6 +241,37 @@ module video_adapter (
         end
     end
 
+    // === Overlay (screen_overlay.sv) ===
+    // It answers 3 clocks after the pixel it is given, so it gets the active
+    // flag 3 clocks before the output stage and lines up with active_d1. It
+    // sits behind the color correction, so its colors are exact.
+    wire        ovl_px, ovl_dim;
+    wire [23:0] ovl_rgb;
+    screen_overlay #(
+        .TITLE_N  ( 12 ),
+        .GBA      ( 1 ),
+        .CRED_N   ( 25 ),
+        .CREDIT   ( "GBA-PLUS BY FLORIAN ALBER" )
+    ) overlay (
+        .clk        ( clk_vid ),
+        .ce         ( vid_ce ),
+        .de         ( active_pipe[SHADE_LAT-3] ),
+        .vs         ( vs_pipe[0] & ~vs_pipe[1] ),
+        .load_on    ( load_on ),
+        .save_phase ( load_save ),
+        .load_err   ( load_err ),
+        .cells_log2 ( load_cells_log2 ),
+        .cells_done ( load_cells_done ),
+        .title      ( load_title ),
+        .state      ( ind_state ),
+        .ovl_px     ( ovl_px ),
+        .ovl_rgb    ( ovl_rgb ),
+        .ovl_dim    ( ovl_dim )
+    );
+    wire [23:0] rgb_shaded = {r8, g8, b8};
+    wire [23:0] rgb_dim    = {2'b0, rgb_shaded[23:18], 2'b0, rgb_shaded[15:10], 2'b0, rgb_shaded[7:2]}
+                           + {3'b0, rgb_shaded[23:19], 3'b0, rgb_shaded[15:11], 3'b0, rgb_shaded[7:3]};
+
     // Stage 2: output registers with sync edge detection
     always @(posedge clk_vid) begin
         if (reset) begin
@@ -280,7 +281,7 @@ module video_adapter (
             video_vs   <= 1'b0;
             video_skip <= 1'b0;
         end else begin
-            video_rgb  <= active_d1 ? {r8, g8, b8} : 24'd0;
+            video_rgb  <= !active_d1 ? 24'd0 : ovl_px ? ovl_rgb : ovl_dim ? rgb_dim : rgb_shaded;
             video_de   <= active_d1;
             video_hs   <= hs_pipe[SHADE_LAT] & ~hs_pipe[SHADE_LAT+1];
             video_vs   <= vs_pipe[SHADE_LAT] & ~vs_pipe[SHADE_LAT+1];

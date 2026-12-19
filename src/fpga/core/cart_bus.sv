@@ -55,7 +55,7 @@ module cart_bus #(
     output reg         copy_done  = 1'b0,
     output reg         copy_ok    = 1'b0,   // header fixed byte 0x96 was read
     output reg  [13:0] cart_id    = 14'd0,  // checksum of header bytes 0xA0..0xBF (title, game code, version)
-    output reg  [31:0] game_code  = 32'd0,  // header bytes 0xAC..0xAF, first character in [31:24]
+    output reg  [127:0] hdr_text  = 128'd0, // header bytes 0xA0..0xAF (title, game code), first byte in [127:120]
     output reg         wr_valid   = 1'b0,
     input  wire        wr_ready,
     output wire [24:0] wr_addr,             // byte address, halfword aligned
@@ -246,10 +246,8 @@ module cart_bus #(
                     if (ad_in != block_tag)
                         block_open <= 1'b0;
                     // Header byte 0xB2 is fixed at 0x96 on every Game Pak.
-                    if (haddr[23:0] == 24'h000056)
-                        game_code[31:16] <= {ad_in[7:0], ad_in[15:8]};
-                    if (haddr[23:0] == 24'h000057)
-                        game_code[15:0]  <= {ad_in[7:0], ad_in[15:8]};
+                    if (haddr[23:3] == 21'h00000A)
+                        hdr_text <= {hdr_text[111:0], ad_in[7:0], ad_in[15:8]};
                     if (haddr[23:0] == 24'h000059 && ad_in[7:0] == 8'h96)
                         copy_ok <= 1'b1;
                     if (haddr[23:4] == 20'h00005)

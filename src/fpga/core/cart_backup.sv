@@ -35,7 +35,6 @@ module cart_backup #(
     input  wire [17:0] bytes,
     output reg         finished = 0, // stays high until start goes low
     output reg         failed = 0,
-    output reg  [3:0]  diag = 0,     // {failed during the write, result code of the failed command (7: no answer)}
 
     // parameter struct for "open file", read by the Pocket
     input  wire [31:0] bridge_addr,
@@ -101,7 +100,7 @@ module cart_backup #(
         cmd_open <= ~&settle;   // hold the request until the bridge has seen its edge
         if (done_now) begin
           if (cmd_err <= 3'd1) state <= WRITE;      // 0 opened, 1 created
-          else begin failed <= 1; diag <= {1'b0, cmd_err}; state <= DONE; end
+          else begin failed <= 1; state <= DONE; end
         end
       end
       WRITE: begin cmd_write <= 1; settle <= 0; state <= WRITE_WAIT; end
@@ -109,7 +108,6 @@ module cart_backup #(
         cmd_write <= ~&settle;
         if (done_now) begin
           failed <= (cmd_err != 0);
-          diag   <= {1'b1, cmd_err};
           state  <= DONE;
         end
       end
@@ -122,7 +120,6 @@ module cart_backup #(
 
     if (&timer && state != IDLE && state != DONE) begin
       failed <= 1;
-      diag   <= {state == WRITE_WAIT, 3'd7};
       state  <= DONE;
     end
   end

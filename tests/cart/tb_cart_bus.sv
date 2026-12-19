@@ -31,6 +31,7 @@ module tb_cart_bus;
     wire [24:0] wr_addr;
     wire [15:0] wr_data;
     wire [25:0] rom_end;
+    wire [127:0] hdr_text;
     reg         req = 0, rnw = 1, sram = 0;
     reg  [23:0] addr = 0;
     reg  [15:0] wdata = 0;
@@ -64,7 +65,7 @@ module tb_cart_bus;
         .clk(clk), .enable(enable),
         .copy_start(copy_start), .copy_busy(copy_busy), .copy_done(copy_done),
         .copy_ok(copy_ok), .wr_valid(wr_valid), .wr_ready(wr_ready),
-        .wr_addr(wr_addr), .wr_data(wr_data), .rom_end(rom_end),
+        .wr_addr(wr_addr), .wr_data(wr_data), .rom_end(rom_end), .hdr_text(hdr_text),
         .req(req), .rnw(rnw), .sram(sram), .addr(addr), .wdata(wdata),
         .done(done), .rdata(rdata),
         .ad_out(ad_out), .ad_oe(ad_oe), .ad_in(ad_bus),
@@ -173,6 +174,7 @@ module tb_cart_bus;
         end
     endtask
 
+    localparam [127:0] HDR_TEXT = "POKEMON EMERBPEE";
     integer i, j, expect_count, data_count;
     reg [15:0] r;
     initial begin
@@ -180,6 +182,9 @@ module tb_cart_bus;
         // a run of padding that equals one block's own address must not end the copy
         for (i = 32; i < 64; i = i + 1) rom[i] = 16'h0020;
         rom[16'h59] = 16'h1296;
+        // header text 0xA0..0xAF, little-endian halfwords: "POKEMON EMERBPEE"
+        for (i = 0; i < 8; i = i + 1)
+            rom[16'h50 + i] = {HDR_TEXT[127 - 16*i - 8 -: 8], HDR_TEXT[127 - 16*i -: 8]};
         for (i = 0; i < 65536; i = i + 1) save[i] = i[7:0] ^ 8'h5A;
 
         repeat (4) @(posedge clk);
@@ -203,6 +208,10 @@ module tb_cart_bus;
             if (rom_end != 0) fail("rom_end without a cartridge");
         end else begin
             if (!copy_ok) fail("header byte not recognised");
+            if (hdr_text !== HDR_TEXT) begin
+                $display("header text %h, expected %h", hdr_text, HDR_TEXT);
+                fail("header text");
+            end
             expect_count = MIRROR ? (1 << WINDOW_BITS)
                                   : ROM_HALFWORDS + EMPTY_BLOCKS * (1 << BLOCK_BITS);
             data_count = MIRROR ? (1 << WINDOW_BITS) : ROM_HALFWORDS;

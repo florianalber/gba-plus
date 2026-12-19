@@ -31,11 +31,13 @@ Compared with K3V GBA v0.1.5:
 | --- | --- |
 | Rewind | Hold X to step back through the last 15 seconds (4 snapshots per second). Always on. |
 | Throttled fast forward and slow motion | **Fast Forward Speed**: 2x (default), 3x, or 0.5x slow motion on the same button. |
+| Speed icon | A small icon in the top right corner while fast forward (two or three arrows), slow motion (a hollow arrow) or rewind (orange arrows back) is on. |
 | Phase-locked video | The output raster is locked to the GBA's frame, which removes up to one frame of random input lag. |
 | Save protection on exit | Quitting a game while it is still writing its save no longer leaves a half-erased flash sector in the save file. |
 | EWRAM write fix | Byte writes to work RAM no longer read the word back first. Fixes the warbling audio in Golden Sun. |
 | SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
+| Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory with a loading screen, saves and cartridge hardware are used live. Before the game starts the SRAM or Flash save is backed up to `/Saves/gba/common/c_<game code><checksum>_<0-7>.sav`. |
 | Color Correction | Menu setting that applies a GBA screen curve (gamma 2.2). Works with every display mode and on the Dock. |
 | Force RTC (ROM Hacks) | K3V's RTC override, renamed so it is clear what it is for. |
 
