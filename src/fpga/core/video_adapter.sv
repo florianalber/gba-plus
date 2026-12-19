@@ -46,8 +46,7 @@ module video_adapter (
     input  wire        load_on,
     input  wire        load_save,     // the save is being written to the SD card
     input  wire [1:0]  load_err,      // 0 fine, 1 failed (red), 2 warning (yellow)
-    input  wire [2:0]  load_cells_log2,
-    input  wire [7:0]  load_cells_done,
+    input  wire [7:0]  load_progress, // copy progress, 0..255
     input  wire [95:0] load_title,    // header 0xA0..0xAB, first character in the top byte
 
     // Video output to APF scaler (clk_vid domain)
@@ -251,7 +250,11 @@ module video_adapter (
         .TITLE_N  ( 12 ),
         .GBA      ( 1 ),
         .CRED_N   ( 25 ),
-        .CREDIT   ( "GBA-PLUS BY FLORIAN ALBER" )
+        .CREDIT   ( "GBA-PLUS BY FLORIAN ALBER" ),
+        .W        ( 240 ),       // fixed size: saves the layout logic
+        .H        ( 160 ),
+        .TEXT     ( 0 ),         // no title, percentage or credit: the core is nearly full
+        .LEAN     ( 1 )          // fixed colours for the fill line and the label edge
     ) overlay (
         .clk        ( clk_vid ),
         .ce         ( vid_ce ),
@@ -260,8 +263,7 @@ module video_adapter (
         .load_on    ( load_on ),
         .save_phase ( load_save ),
         .load_err   ( load_err ),
-        .cells_log2 ( load_cells_log2 ),
-        .cells_done ( load_cells_done ),
+        .progress   ( load_progress ),
         .title      ( load_title ),
         .state      ( ind_state ),
         .ovl_px     ( ovl_px ),

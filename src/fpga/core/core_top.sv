@@ -1762,8 +1762,7 @@ video_adapter video_out (
     .load_on         ( 1'b0 ),      // loading screen: wired by the cartridge support
     .load_save       ( 1'b0 ),
     .load_err        ( 2'd0 ),
-    .load_cells_log2 ( 3'd0 ),
-    .load_cells_done ( 8'd0 ),
+    .load_progress   ( 8'd0 ),
     .load_title      ( 96'd0 ),
 
     .video_rgb  ( video_rgb ),
