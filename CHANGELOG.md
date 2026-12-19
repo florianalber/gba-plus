@@ -20,14 +20,10 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
   to the cartridge's save chip.
 - **Slow motion.** **Fast Forward Speed** has a new 0.5x option. It uses the
   fast-forward button and is silent, like fast forward.
-- **Frame Blending.** Shows each frame mixed with the one before, so effects
-  that games draw on every other frame look transparent instead of
-  flickering. Off by default.
 
 ### Changed
 
-- The settings menu is down from eight entries to six, including the new
-  **Frame Blending**.
+- The settings menu is down from eight entries to five.
   - **Fast Forward Mode** is Hold or Toggle. "Disabled" is gone.
   - **Fast Forward Speed** is 0.5x, 2x or 3x. "Unlimited" and "1.5x" are gone.
   - **Color Correction** is Off or On, with the former "GBA 2.2" curve.

@@ -863,7 +863,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../core/reset_drain_gate.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_save_import.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_backup.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../core/frame_blend_psram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/save_state_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/rewind_ctrl.sv
 
@@ -925,4 +924,4 @@ set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to port_tran_sck
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to port_tran_sd
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 4
-set_global_assignment -name SEED 9
+set_global_assignment -name SEED 4
