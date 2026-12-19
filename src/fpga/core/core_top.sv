@@ -293,6 +293,8 @@ assign port_tran_sd_dir = serial_sd_dir;
 wire        imp_wr;
 wire [15:0] imp_wr_addr, imp_wr_data;
 wire        backup_phase;       // save is imported; snapshot and file write run
+wire        log_dumping, log_wr, log_dumped;   // CART_EEPROM_LOG measurement
+wire [15:0] log_wr_addr, log_wr_data;
 wire [31:0] bk_bridge_rd_data;
 
 wire        psram_busy;
@@ -875,6 +877,15 @@ always @(*) begin
         psram_data_in    = imp_wr_data;
         psram_write_high = 1;
         psram_write_low  = 1;
+    end else if (log_wr) begin
+        // Bus trace dump (measurement builds) → die 1, GBA held in reset
+        psram_write_en   = 1;
+        psram_read_en    = 0;
+        psram_bank_sel   = 1;
+        psram_addr       = {6'b0, log_wr_addr};
+        psram_data_in    = log_wr_data;
+        psram_write_high = 1;
+        psram_write_low  = 1;
     end else if (snapshot_source_accept) begin
         // Build the immutable export snapshot from live save PSRAM die 1.
         psram_write_en   = 0;
@@ -1409,7 +1420,8 @@ wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) 
 // the SD card. A failed backup does not stop the game: the cartridge itself is
 // untouched.
 wire        backup_done_sys;
-wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys)) | cart_nopak;
+wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys)) | cart_nopak |
+                             log_dumping;
 wire        imp_req, imp_rnw, imp_finished;
 wire [15:0] imp_addr;
 wire [7:0]  imp_wdata;
@@ -1455,8 +1467,17 @@ cart_bus cart (
     .cs2_n      ( cart_cs2_n ),
     .rd_n       ( cart_rd_n ),
     .wr_n       ( cart_wr_n ),
-    .pins_on    ( cart_pins_on )
+    .pins_on    ( cart_pins_on ),
+    .ev         ( cart_ev ),
+    .ev_write   ( cart_ev_write ),
+    .ev_new     ( cart_ev_new ),
+    .ev_ah      ( cart_ev_ah ),
+    .ev_data    ( cart_ev_data )
 );
+
+wire        cart_ev, cart_ev_write, cart_ev_new;
+wire [7:0]  cart_ev_ah;
+wire [15:0] cart_ev_data;
 
 // ---- Cartridge save backup ----
 // After the ROM copy the save chip is read into the save RAM, the export path
@@ -1487,7 +1508,7 @@ reg  backup_done_r = 1'b0;
 assign backup_done_sys = backup_done_r;
 assign backup_phase    = imp_start & imp_finished & ~backup_done_r;
 always @(posedge clk_sys) begin
-    if (!imp_start)
+    if (!imp_start || log_dumped)
         backup_done_r <= 1'b0;
     else if (bk_finished_s)
         backup_done_r <= 1'b1;
@@ -1585,6 +1606,38 @@ wire reset_gba = ~pll_core_locked | ~dataslot_allcomplete_s |
                  ((~reset_n_s | core_reset_s) & reset_drain_quiesced) |
                  ~save_mem_ready | cart_boot_wait |
                  (rtc_required_sys & ~rtc_init_done);
+
+`ifdef CART_EEPROM_LOG
+// Turning "Protect Cartridge Save" off while a game runs writes the bus trace
+// into the save RAM and reruns the backup, so the trace lands in the backup
+// file. The game restarts afterwards and the next boot is traced afresh.
+reg protect_q = 1'b0;
+always @(posedge clk_sys) protect_q <= cart_protect_s;
+cart_eeprom_log eeprom_log (
+    .clk      ( clk_sys ),
+    .arm      ( cart_play_s & backup_done_r & ~reset_gba ),
+    .ev       ( cart_ev ),
+    .ev_write ( cart_ev_write ),
+    .ev_new   ( cart_ev_new ),
+    .ev_burst ( cart_burst ),
+    .ev_ah    ( cart_ev_ah ),
+    .ev_data  ( cart_ev_data ),
+    .dump     ( protect_q & ~cart_protect_s & cart_play_s & backup_done_r ),
+    .dumping  ( log_dumping ),
+    .wr       ( log_wr ),
+    .wr_addr  ( log_wr_addr ),
+    .wr_data  ( log_wr_data ),
+    .wr_idle  ( bus_client_idle && clear_client_idle && !psram_busy &&
+                !snapshot_source_pending && !save_loader_wr && !save_loader_grant ),
+    .dumped   ( log_dumped )
+);
+`else
+assign log_dumping = 1'b0;
+assign log_wr      = 1'b0;
+assign log_dumped  = 1'b0;
+assign log_wr_addr = 16'd0;
+assign log_wr_data = 16'd0;
+`endif
 
 // ---- BIOS Loading via shared APF ingress → gba_top internal BRAM ----
 // BIOS (16 KB) loads from data slot 4 at address 0x3xxxxxxx
