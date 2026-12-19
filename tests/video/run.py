@@ -45,7 +45,8 @@ def main() -> int:
             cmd = [iverilog, "-g2012", "-o", out]
             for p in params:
                 cmd += ["-P", f"{TOP}.{p}"]
-            cmd += [str(TEST_DIR / f"{TOP}.sv"), "src/fpga/core/video_adapter.sv"]
+            cmd += [str(TEST_DIR / f"{TOP}.sv"), "src/fpga/core/video_adapter.sv",
+                    "src/fpga/core/screen_overlay.sv", "src/fpga/core/screen_overlay_rom.sv"]
             run(cmd)
             run([vvp, "-n", out, "-none"])
 
@@ -56,7 +57,8 @@ def main() -> int:
             for p in params:
                 cmd += ["-P", f"tb_frame_blend.{p}"]
             cmd += [str(TEST_DIR / "tb_frame_blend.sv"), str(TEST_DIR / "psram_async_model.sv"),
-                    "src/fpga/core/video_adapter.sv", "src/fpga/core/frame_blend_psram.sv"]
+                    "src/fpga/core/video_adapter.sv", "src/fpga/core/frame_blend_psram.sv",
+                    "src/fpga/core/screen_overlay.sv", "src/fpga/core/screen_overlay_rom.sv"]
             run(cmd)
             run([vvp, "-n", out, "-none"])
 

@@ -52,6 +52,7 @@ module tb_frame_blend;
     .pixel_addr(pixel_addr), .pixel_data(pixel_data), .pixel_we(pixel_we), .lock_enable(1'b1), .shade_mode(3'd0),
     .blend_en(blend_en), .blend_tgl(blend_tgl), .blend_addr(blend_addr), .blend_act(blend_act),
     .blend_cur(blend_cur), .blend_prev(blend_prev),
+    .ind_state(3'd0), .load_on(1'b0), .load_save(1'b0), .load_err(2'd0), .load_cells_log2(3'd0), .load_cells_done(8'd0), .load_title(96'd0),
     .video_rgb(video_rgb), .video_de(video_de), .video_vs(video_vs), .video_hs(video_hs), .video_skip(video_skip));
 
   frame_blend_psram blend(.clk(clk_sys), .tgl(blend_tgl), .addr(blend_addr), .act(blend_act),
