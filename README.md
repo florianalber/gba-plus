@@ -38,7 +38,6 @@ Compared with K3V GBA v0.1.5:
 | SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
 | Color Correction | Menu setting that applies a GBA screen curve (gamma 2.2). Works with every display mode and on the Dock. |
-| Frame Blending | Menu setting that shows each frame mixed with the one before, like the slow GBA screen did. Effects that games draw on every other frame (shadows, shields, fog) look transparent instead of flickering. |
 | Force RTC (ROM Hacks) | K3V's RTC override, renamed so it is clear what it is for. |
 
 ## What was removed
@@ -75,7 +74,6 @@ folders. It needs Pocket firmware 1.1 or newer; the display modes need 2.0.
 | Fast Forward Mode | Hold, Toggle |
 | Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
 | Color Correction | Off, On |
-| Frame Blending | Off, On |
 | Force RTC (ROM Hacks) | Off, On |
 
 Notes:
@@ -87,10 +85,6 @@ Notes:
 - Leave Color Correction off when you use the Pocket's "Original GBA LCD"
   display modes. Those already correct the colors, and both together correct
   twice.
-- **Frame Blending** smears fast motion a little, so it is off by default.
-  Turn it on for games that flicker. It keeps the previous frame in the
-  Pocket's second PSRAM chip, which the core did not use, and adds no input
-  lag.
 - **Force RTC (ROM Hacks)** is only for games that use a real-time clock but
   are not recognized automatically. It stays on across games, so turn it off
   again for games that do not need it.
