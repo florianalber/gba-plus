@@ -1607,37 +1607,6 @@ wire reset_gba = ~pll_core_locked | ~dataslot_allcomplete_s |
                  ~save_mem_ready | cart_boot_wait |
                  (rtc_required_sys & ~rtc_init_done);
 
-`ifdef CART_EEPROM_LOG
-// Turning "Protect Cartridge Save" off while a game runs writes the bus trace
-// into the save RAM and reruns the backup, so the trace lands in the backup
-// file. The game restarts afterwards and the next boot is traced afresh.
-reg protect_q = 1'b0;
-always @(posedge clk_sys) protect_q <= cart_protect_s;
-cart_eeprom_log eeprom_log (
-    .clk      ( clk_sys ),
-    .arm      ( cart_play_s & backup_done_r & ~reset_gba ),
-    .ev       ( cart_ev ),
-    .ev_write ( cart_ev_write ),
-    .ev_new   ( cart_ev_new ),
-    .ev_burst ( cart_burst ),
-    .ev_ah    ( cart_ev_ah ),
-    .ev_data  ( cart_ev_data ),
-    .dump     ( protect_q & ~cart_protect_s & cart_play_s & backup_done_r ),
-    .dumping  ( log_dumping ),
-    .wr       ( log_wr ),
-    .wr_addr  ( log_wr_addr ),
-    .wr_data  ( log_wr_data ),
-    .wr_idle  ( bus_client_idle && clear_client_idle && !psram_busy &&
-                !snapshot_source_pending && !save_loader_wr && !save_loader_grant ),
-    .dumped   ( log_dumped )
-);
-`else
-assign log_dumping = 1'b0;
-assign log_wr      = 1'b0;
-assign log_dumped  = 1'b0;
-assign log_wr_addr = 16'd0;
-assign log_wr_data = 16'd0;
-`endif
 
 // ---- BIOS Loading via shared APF ingress → gba_top internal BRAM ----
 // BIOS (16 KB) loads from data slot 4 at address 0x3xxxxxxx
@@ -2209,6 +2178,51 @@ end
 
 assign ss_dout = rw_owner ? rw_dout : ss_dout_ctrl;
 assign ss_ack  = rw_ack | ss_ack_ctrl;
+
+`ifdef CART_EEPROM_LOG
+// Turning "Protect Cartridge Save" off while a game runs writes the bus trace
+// into the save RAM and reruns the backup, so the trace lands in the backup
+// file. The game restarts afterwards and the next boot is traced afresh.
+// The menu toggle did not reach the logger on the device, so the first boot
+// also dumps by itself 45 s (2700 frames) after the game starts.
+reg protect_q = 1'b0;
+reg [11:0] log_frames = 12'd0;
+reg        log_auto_done = 1'b0;
+wire       log_auto = (log_frames == 12'd2700) && !log_auto_done;
+always @(posedge clk_sys) begin
+    protect_q <= cart_protect_s;
+    if (!(cart_play_s & backup_done_r & ~reset_gba))
+        log_frames <= 12'd0;
+    else if (pixel_out_we && pixel_out_addr == 16'd38399 && log_frames != 12'hFFF)
+        log_frames <= log_frames + 1'b1;
+    if (log_auto)
+        log_auto_done <= 1'b1;
+end
+cart_eeprom_log eeprom_log (
+    .clk      ( clk_sys ),
+    .arm      ( cart_play_s & backup_done_r & ~reset_gba ),
+    .ev       ( cart_ev ),
+    .ev_write ( cart_ev_write ),
+    .ev_new   ( cart_ev_new ),
+    .ev_burst ( cart_burst ),
+    .ev_ah    ( cart_ev_ah ),
+    .ev_data  ( cart_ev_data ),
+    .dump     ( ((protect_q ^ cart_protect_s) | log_auto) & cart_play_s & backup_done_r ),
+    .dumping  ( log_dumping ),
+    .wr       ( log_wr ),
+    .wr_addr  ( log_wr_addr ),
+    .wr_data  ( log_wr_data ),
+    .wr_idle  ( bus_client_idle && clear_client_idle && !psram_busy &&
+                !snapshot_source_pending && !save_loader_wr && !save_loader_grant ),
+    .dumped   ( log_dumped )
+);
+`else
+assign log_dumping = 1'b0;
+assign log_wr      = 1'b0;
+assign log_dumped  = 1'b0;
+assign log_wr_addr = 16'd0;
+assign log_wr_data = 16'd0;
+`endif
 
 rewind_ctrl rewind (
     .clk         ( clk_sys ),
