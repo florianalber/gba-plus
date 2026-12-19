@@ -40,6 +40,15 @@ module video_adapter (
     // Color correction mode (clk_vid domain): 0 = off, 1..4 = modes
     input  wire [2:0]  shade_mode,
 
+    // Pictures the core draws itself (screen_overlay.sv), any clock domain, sampled once per frame:
+    // the Fast Forward / rewind icon and the loading screen for a physical cartridge.
+    input  wire [2:0]  ind_state,     // 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind
+    input  wire        load_on,
+    input  wire        load_save,     // the save is being written to the SD card
+    input  wire [2:0]  load_cells_log2,
+    input  wire [7:0]  load_cells_done,
+    input  wire [95:0] load_title,    // header 0xA0..0xAB, first character in the top byte
+
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
     output reg         video_de,
@@ -231,6 +240,36 @@ module video_adapter (
         end
     end
 
+    // === Overlay (screen_overlay.sv) ===
+    // It answers 3 clocks after the pixel it is given, so it gets the active
+    // flag 3 clocks before the output stage and lines up with active_d1. It
+    // sits behind the color correction, so its colors are exact.
+    wire        ovl_px, ovl_dim;
+    wire [23:0] ovl_rgb;
+    screen_overlay #(
+        .TITLE_N  ( 12 ),
+        .GBA      ( 1 ),
+        .CRED_N   ( 25 ),
+        .CREDIT   ( "GBA-PLUS BY FLORIAN ALBER" )
+    ) overlay (
+        .clk        ( clk_vid ),
+        .ce         ( vid_ce ),
+        .de         ( active_pipe[SHADE_LAT-3] ),
+        .vs         ( vs_pipe[0] & ~vs_pipe[1] ),
+        .load_on    ( load_on ),
+        .save_phase ( load_save ),
+        .cells_log2 ( load_cells_log2 ),
+        .cells_done ( load_cells_done ),
+        .title      ( load_title ),
+        .state      ( ind_state ),
+        .ovl_px     ( ovl_px ),
+        .ovl_rgb    ( ovl_rgb ),
+        .ovl_dim    ( ovl_dim )
+    );
+    wire [23:0] rgb_shaded = {r8, g8, b8};
+    wire [23:0] rgb_dim    = {2'b0, rgb_shaded[23:18], 2'b0, rgb_shaded[15:10], 2'b0, rgb_shaded[7:2]}
+                           + {3'b0, rgb_shaded[23:19], 3'b0, rgb_shaded[15:11], 3'b0, rgb_shaded[7:3]};
+
     // Stage 2: output registers with sync edge detection
     always @(posedge clk_vid) begin
         if (reset) begin
@@ -240,7 +279,7 @@ module video_adapter (
             video_vs   <= 1'b0;
             video_skip <= 1'b0;
         end else begin
-            video_rgb  <= active_d1 ? {r8, g8, b8} : 24'd0;
+            video_rgb  <= !active_d1 ? 24'd0 : ovl_px ? ovl_rgb : ovl_dim ? rgb_dim : rgb_shaded;
             video_de   <= active_d1;
             video_hs   <= hs_pipe[SHADE_LAT] & ~hs_pipe[SHADE_LAT+1];
             video_vs   <= vs_pipe[SHADE_LAT] & ~vs_pipe[SHADE_LAT+1];

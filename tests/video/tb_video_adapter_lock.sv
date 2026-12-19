@@ -48,6 +48,7 @@ module tb_video_adapter_lock;
 
   video_adapter dut(.clk_sys(clk_sys), .clk_vid(clk_vid), .reset(reset),
     .pixel_addr(pixel_addr), .pixel_data(pixel_data), .pixel_we(pixel_we), .lock_enable(lock_enable), .shade_mode(3'd0),
+    .ind_state(3'd0), .load_on(1'b0), .load_save(1'b0), .load_cells_log2(3'd0), .load_cells_done(8'd0), .load_title(96'd0),
     .video_rgb(video_rgb), .video_de(video_de), .video_vs(video_vs), .video_hs(video_hs), .video_skip(video_skip));
 
   // ---- GPU model (clk_sys domain, dot every 24 clk_sys) ----
