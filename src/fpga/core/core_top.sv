@@ -230,19 +230,29 @@ assign port_ir_rx_disable = 1;
 // bridge endianness
 assign bridge_endian_little = 0;
 
-// cart is unused, so set all level translators accordingly
-// directions are 0:IN, 1:OUT
-assign cart_tran_bank3 = 8'hzz;
-assign cart_tran_bank3_dir = 1'b0;
-assign cart_tran_bank2 = 8'hzz;
-assign cart_tran_bank2_dir = 1'b0;
-assign cart_tran_bank1 = 8'hzz;
-assign cart_tran_bank1_dir = 1'b0;
-assign cart_tran_bank0 = 4'hf;
+// ---- Game Pak slot ----
+// Idle (ROM file chosen): everything as in the APF template, bus released.
+// Play Cartridge: cart_bus drives the Game Pak. Directions are 0:IN, 1:OUT.
+//   bank3 = AD[7:0], bank2 = AD[15:8], bank1 = A[23:16]
+//   bank0 = {PHI, /WR, /RD, /CS}, pin30 = /CS2, pin31 = IRQ (unused)
+wire        cart_pins_on;
+wire [15:0] cart_ad_out;
+wire        cart_ad_oe;
+wire [7:0]  cart_ah_out;
+wire        cart_ah_oe;
+wire        cart_cs_n, cart_cs2_n, cart_rd_n, cart_wr_n;
+
+assign cart_tran_bank3 = cart_ad_oe ? cart_ad_out[7:0] : 8'hzz;
+assign cart_tran_bank3_dir = cart_ad_oe;
+assign cart_tran_bank2 = cart_ad_oe ? cart_ad_out[15:8] : 8'hzz;
+assign cart_tran_bank2_dir = cart_ad_oe;
+assign cart_tran_bank1 = cart_ah_oe ? cart_ah_out : 8'hzz;
+assign cart_tran_bank1_dir = cart_ah_oe;
+assign cart_tran_bank0 = {~cart_pins_on, cart_wr_n, cart_rd_n, cart_cs_n};
 assign cart_tran_bank0_dir = 1'b1;
-assign cart_tran_pin30 = 1'b0;
-assign cart_tran_pin30_dir = 1'bz;
-assign cart_pin30_pwroff_reset = 1'b0;
+assign cart_tran_pin30 = cart_pins_on ? cart_cs2_n : 1'b0;
+assign cart_tran_pin30_dir = cart_pins_on ? 1'b1 : 1'bz;
+assign cart_pin30_pwroff_reset = cart_pins_on;
 assign cart_tran_pin31 = 1'bz;
 assign cart_tran_pin31_dir = 1'b0;
 
@@ -278,6 +288,7 @@ assign port_tran_sd_dir = serial_sd_dir;
 // Memory map on cram0:
 //   Die 0 (ce0_n): EWRAM — 256 KB at offset 0x00000 - 0x3FFFF
 //   Die 1 (ce1_n): Cart saves — 128 KB at offset 0x00000 - 0x1FFFF
+
 
 wire        psram_busy;
 wire        psram_read_avail;
@@ -365,9 +376,13 @@ wire        save_loader_accept = ingress_accept && ingress_dest == LOADER_DEST_S
 wire [27:0] save_loader_addr = ingress_addr;
 wire [15:0] save_loader_data = ingress_data;
 wire        save_loader_busy = ingress_busy;
-wire        rom_loader_wr = ingress_accept && ingress_dest == LOADER_DEST_ROM;
-wire [27:0] rom_loader_addr = ingress_addr;
-wire [15:0] rom_loader_data = ingress_data;
+// ROM words come from the SD card, or from the Game Pak copy (Play Cartridge).
+wire        cart_copy_wr;
+wire [24:0] cart_copy_addr;
+wire [15:0] cart_copy_data;
+wire        rom_loader_wr = (ingress_accept && ingress_dest == LOADER_DEST_ROM) | cart_copy_wr;
+wire [27:0] rom_loader_addr = cart_copy_wr ? {3'd0, cart_copy_addr} : ingress_addr;
+wire [15:0] rom_loader_data = cart_copy_wr ? cart_copy_data : ingress_data;
 wire        bios_loader_wr = ingress_accept && ingress_dest == LOADER_DEST_BIOS;
 wire [27:0] bios_loader_addr = ingress_addr;
 wire [15:0] bios_loader_data = ingress_data;
@@ -1165,7 +1180,18 @@ always @(posedge clk_sys) begin
     else if (rom_loader_wr)
         last_rom_byte_addr <= rom_loader_addr[25:0];
 end
-wire [24:0] max_rom_addr = (last_rom_byte_addr + 26'd2) >> 2;
+// No ROM word has arrived at all: nothing to run.
+reg rom_any = 1'b0;
+always @(posedge clk_sys) begin
+    if (~pll_core_locked)   rom_any <= 1'b0;
+    else if (rom_loader_wr) rom_any <= 1'b1;
+end
+// Forward declarations; the Game Pak bus is instantiated with the GBA reset.
+wire        cart_play_s;            // Play Cartridge with a powered GBA Game Pak
+wire [25:0] cart_rom_end;
+// A Game Pak copy reports where the cartridge stopped driving the bus.
+wire [24:0] max_rom_addr = cart_play_s ? {1'b0, cart_rom_end[25:2]}
+                                       : (last_rom_byte_addr + 26'd2) >> 2;
 
 // ---- Save Type Detection (MiSTer shift register during ROM download) ----
 // Watches rom_loader_wr/data/addr during boot — no SDRAM reads needed.
@@ -1339,6 +1365,133 @@ synch_3 s_reset_n(reset_n, reset_n_s, clk_sys);
 wire core_reset_s;
 synch_3 s_core_reset(core_reset, core_reset_s, clk_sys);
 
+// ---- Game Pak bus (Play Cartridge) ----
+// The ROM is copied into SDRAM once after the data slots are done, while the
+// GBA is still in reset. During play the memory mux sends the game's accesses
+// to the save window and to 0x0D... (EEPROM) straight to the cartridge.
+wire        osnotify_cart_play;
+wire        osnotify_cart_sel;
+wire [127:0] cart_hdr_text;     // header 0xA0..0xAF: title, game code
+wire        cart_enable = cart_play_s & reset_n_s & pll_core_locked;
+wire        cart_copy_done;
+wire        cart_copy_ok;
+wire        cart_wr_valid;
+wire        cart_req, cart_rnw, cart_sram, cart_gpio, cart_done, cart_burst;
+wire [13:0] cart_id;
+wire        cart_mismatch;
+wire [23:0] cart_addr;
+wire [15:0] cart_wdata, cart_rdata;
+wire        cart_wr_ready = ~sdram_wr_pending & ~ss_sdram_wr_req;
+assign      cart_copy_wr  = cart_wr_valid & cart_wr_ready;
+// Play Cartridge was picked, but the host reports no powered GBA Game Pak
+// (empty slot, Game Boy cartridge, adapter). Nothing is loaded then, so the
+// GBA stays in reset and the display shows a yellow bar instead of a BIOS
+// that waits for a ROM that never comes.
+wire        cart_sel_s;
+// The same holds when the host loaded no ROM and did not announce a Game Pak
+// either, whatever its notice said.
+wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) & ~cart_play_s;
+// The game starts once the Game Pak's ROM has been copied.
+wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok)) | cart_nopak;
+// Loading screen while the ROM is copied. The ROM's size is not known before
+// the copy ends, so the bar fills up to the next common size (4, 8, 16 or
+// 32 MB) and starts again at half when the copy passes it.
+wire        cart_load_on  = cart_boot_wait;
+wire [1:0]  cart_load_err = cart_nopak ? 2'd2 : (cart_copy_done & ~cart_copy_ok) ? 2'd1 : 2'd0;
+wire [7:0]  cart_load_progress = cart_copy_addr[24] ? cart_copy_addr[24:17] :
+                                 cart_copy_addr[23] ? cart_copy_addr[23:16] :
+                                 cart_copy_addr[22] ? cart_copy_addr[22:15] : cart_copy_addr[21:14];
+
+synch_3 s_cart_play(osnotify_cart_play, cart_play_s, clk_sys);
+synch_3 s_cart_sel(osnotify_cart_sel, cart_sel_s, clk_sys);
+
+cart_bus cart (
+    .clk        ( clk_sys ),
+    .enable     ( cart_enable ),
+
+    .copy_start ( dataslot_allcomplete_s ),
+    .copy_busy  ( ),
+    .copy_done  ( cart_copy_done ),
+    .copy_ok    ( cart_copy_ok ),
+    .cart_id    ( cart_id ),
+    .hdr_text   ( cart_hdr_text ),
+    .wr_valid   ( cart_wr_valid ),
+    .wr_ready   ( cart_wr_ready ),
+    .wr_addr    ( cart_copy_addr ),
+    .wr_data    ( cart_copy_data ),
+    .rom_end    ( cart_rom_end ),
+
+    // the save import owns the bus before the game starts
+    .req        ( cart_req & cart_req_q ),  // one clock late: cart_block is valid
+    .rnw        ( cart_rnw | cart_block ),
+    .sram       ( cart_sram ),
+    .burst      ( cart_burst ),
+    .addr       ( cart_addr ),
+    .wdata      ( cart_wdata ),
+    .done       ( cart_done ),
+    .rdata      ( cart_rdata ),
+
+    .ad_out     ( cart_ad_out ),
+    .ad_oe      ( cart_ad_oe ),
+    .ad_in      ( {cart_tran_bank2, cart_tran_bank3} ),
+    .ah_out     ( cart_ah_out ),
+    .ah_oe      ( cart_ah_oe ),
+    .ah_in      ( cart_tran_bank1 ),
+    .cs_n       ( cart_cs_n ),
+    .cs2_n      ( cart_cs2_n ),
+    .rd_n       ( cart_rd_n ),
+    .wr_n       ( cart_wr_n ),
+    .pins_on    ( cart_pins_on )
+);
+
+// The save chip erases and programs in real time, but the game counts its
+// timeouts in emulated time. Hold fast-forward off for about 0.67 s after
+// each write to the save chip. The same window keeps save states (sleep,
+// Memories) and rewind away: a state is never taken or loaded in the middle
+// of a Flash or EEPROM command sequence, so a game that wakes up on a chip
+// that lost power in between does not continue half a sequence.
+reg [25:0] cart_ff_hold_count = 26'd0;
+reg        cart_ff_hold = 1'b0;         // registered: it gates save states and rewind
+reg        cart_req_q = 1'b0;
+
+// "Protect Cartridge Save": a blocked write goes out as a read, so the
+// save chip never sees a write strobe. GPIO (clock) writes still pass.
+// A 128K Flash needs command writes to be read at all (chip ID, bank
+// switch), so for it only the harmless command shapes pass, and the write
+// behind a blocked program or erase command is blocked whatever it is.
+// Other cartridges get no write at all; with Flash 64K or EEPROM the game
+// then cannot read its save either, with SRAM it can.
+wire cart_protect_s;
+wire [7:0] cart_wd8   = cart_wdata[7:0];
+wire       cart_a5555 = (cart_addr[15:0] == 16'h5555);
+wire       cart_fl_ok = (cart_a5555 && (cart_wd8 == 8'hAA || cart_wd8 == 8'h90 ||
+                                        cart_wd8 == 8'hF0 || cart_wd8 == 8'hB0)) ||
+                        (cart_addr[15:0] == 16'h2AAA && cart_wd8 == 8'h55) ||
+                        (cart_addr[15:0] == 16'h0000 && cart_wd8[7:1] == 7'd0);
+wire       cart_fl_kill = cart_a5555 && (cart_wd8 == 8'hA0 || cart_wd8 == 8'h80);
+reg        cart_block   = 1'b0;
+reg        cart_wp_skip = 1'b0;
+always @(posedge clk_sys) begin
+    if (cart_req && !cart_req_q) begin
+        cart_block <= ~cart_rnw & ~cart_gpio &
+                      (cart_mismatch |
+                       (cart_protect_s & (~cart_sram | ~det_flash_1m | ~cart_fl_ok | cart_wp_skip)));
+        if (cart_sram && !cart_rnw)
+            cart_wp_skip <= cart_fl_kill;
+    end
+end
+
+always @(posedge clk_sys) begin
+    cart_req_q <= cart_req;
+    cart_ff_hold <= |cart_ff_hold_count;
+    if (cart_req && !cart_req_q && !cart_gpio && !cart_rnw) begin
+        cart_ff_hold_count <= {26{1'b1}};
+        cart_ff_hold       <= 1'b1;
+    end else if (|cart_ff_hold_count)
+        cart_ff_hold_count <= cart_ff_hold_count - 1'b1;
+end
+
+
 // Forward declaration; the menu-domain synchronizer is instantiated below.
 wire force_rtc_s;
 wire rtc_required_sys = quirk_gpio | force_rtc_s;
@@ -1360,7 +1513,7 @@ reset_drain_gate reset_drain (
 
 wire reset_gba = ~pll_core_locked | ~dataslot_allcomplete_s |
                  ((~reset_n_s | core_reset_s) & reset_drain_quiesced) |
-                 ~save_mem_ready |
+                 ~save_mem_ready | cart_boot_wait |
                  (rtc_required_sys & ~rtc_init_done);
 
 // ---- BIOS Loading via shared APF ingress → gba_top internal BRAM ----
@@ -1597,6 +1750,8 @@ core_bridge_cmd icb (
     .savestate_load_err     ( savestate_load_err ),
 
     .osnotify_inmenu        ( osnotify_inmenu ),
+    .osnotify_cart_play     ( osnotify_cart_play ),
+    .osnotify_cart_sel      ( osnotify_cart_sel ),
 
     .datatable_addr         ( datatable_addr ),
     .datatable_wren         ( datatable_wren ),
@@ -1694,6 +1849,7 @@ reg force_rtc = 0;          // 0 = Off, 1 = Force enable RTC/GPIO
 // two the Pocket takes "defaultval" (or a stored setting) to be.
 reg [1:0] ff_speed = 2'd1;  // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg color_on = 1'b0;        // 0 = Off, 1 = GBA 2.2
+reg cart_protect = 0;       // 1 = never write to the cartridge's save chip
 
 
 reg [13:0] reset_counter = 0;
@@ -1712,6 +1868,7 @@ always @(posedge clk_74a) begin
         // stored value is dropped and the default (2x) applies.
         32'h80: ff_toggle      <= (bridge_wr_data[1:0] == 2'd1);
         32'h84: force_rtc      <= bridge_wr_data[0];
+        32'h9C: cart_protect   <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
         32'h98: color_on       <= (bridge_wr_data[2:0] != 3'd0);
         endcase
@@ -1723,6 +1880,7 @@ wire ff_toggle_s;
 synch_3 ff_toggle_sync(ff_toggle, ff_toggle_s, clk_sys);
 
 synch_3 force_rtc_sync(force_rtc, force_rtc_s, clk_sys);
+synch_3 cart_protect_sync(cart_protect, cart_protect_s, clk_sys);
 
 wire [1:0] ff_speed_s;
 synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
@@ -1759,11 +1917,11 @@ video_adapter video_out (
     .shade_mode ( color_mode_vid ),
 
     .ind_state       ( ind_state ),
-    .load_on         ( 1'b0 ),      // loading screen: wired by the cartridge support
+    .load_on         ( cart_load_on ),
     .load_save       ( 1'b0 ),
-    .load_err        ( 2'd0 ),
-    .load_progress   ( 8'd0 ),
-    .load_title      ( 96'd0 ),
+    .load_err        ( cart_load_err ),
+    .load_progress   ( cart_load_progress ),
+    .load_title      ( cart_hdr_text[127:32] ),
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),
@@ -1854,7 +2012,8 @@ always @(posedge clk_sys) begin
         ff_toggle_state <= ~ff_toggle_state;
 end
 
-wire fast_forward = ff_toggle_s ? ff_toggle_state :  // Toggle
+wire fast_forward = cart_ff_hold ? 1'b0 :            // cartridge is saving
+                    ff_toggle_s  ? ff_toggle_state : // Toggle
                     ff_button;                       // Hold (default)
 
 // Raster phase lock follows the GPU only at 1x; during fast-forward the GPU
@@ -1903,14 +2062,16 @@ wire [63:0] rw_dout;
 // write, and it may be busy with a rewind snapshot.
 reg         apf_save_pend = 0;
 reg         apf_load_pend = 0;
-wire        gba_save = rw_save | (apf_save_pend & ~rw_owner);
-wire        gba_load = rw_load | (apf_load_pend & ~rw_owner);
+wire        gba_save = rw_save | (apf_save_pend & ~rw_owner & ~cart_ff_hold);
+wire        gba_load = rw_load | (apf_load_pend & ~rw_owner & ~cart_ff_hold);
 always @(posedge clk_sys) begin
     if (ss_save) apf_save_pend <= 1;
     else if (ss_busy && !rw_owner) apf_save_pend <= 0;
     if (ss_load) apf_load_pend <= 1;
     else if (ss_busy && !rw_owner) apf_load_pend <= 0;
-    if (reset_gba) begin
+    // A state load that arrives while the Game Pak is still being copied
+    // (wake from sleep) waits for the copy instead of being dropped.
+    if (reset_gba && !cart_boot_wait) begin
         apf_save_pend <= 0;
         apf_load_pend <= 0;
     end
@@ -1925,7 +2086,7 @@ rewind_ctrl rewind (
     .rate        ( rewind_rate_eff ),
     .frame_end   ( pixel_out_we && pixel_out_addr == 16'd38399 ),
     .button      ( rewind_button ),
-    .ctrl_idle   ( ss_ctrl_idle & ~apf_save_pend & ~apf_load_pend ),
+    .ctrl_idle   ( ss_ctrl_idle & ~apf_save_pend & ~apf_load_pend & ~cart_ff_hold ),
     .core_paused ( ss_loading | save_unload_pause | reset_gba ),
 
     .rw_save     ( rw_save ),
@@ -2031,6 +2192,18 @@ gba_top #(
     .CyclesVsyncSpeed    (),
     .SramFlashEnable     ( ~quirk_sram ),
     .memory_remap        ( quirk_memory_remap ),
+    .cart_live           ( cart_play_s ),
+    .cart_req            ( cart_req ),
+    .cart_rnw            ( cart_rnw ),
+    .cart_sram           ( cart_sram ),
+    .cart_gpio           ( cart_gpio ),
+    .cart_burst          ( cart_burst ),
+    .cart_id             ( cart_id ),
+    .cart_mismatch       ( cart_mismatch ),
+    .cart_addr           ( cart_addr ),
+    .cart_wdata          ( cart_wdata ),
+    .cart_done           ( cart_done ),
+    .cart_rdata          ( cart_rdata ),
     .increaseSSHeaderCount(1'b0),
     .save_state          ( gba_save ),
     .load_state          ( gba_load ),

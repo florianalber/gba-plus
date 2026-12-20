@@ -147,6 +147,17 @@ def main() -> int:
         root,
         [
             python,
+            "tests/cart/run.py",
+            "--iverilog",
+            iverilog,
+            "--vvp",
+            vvp,
+        ],
+    )
+    run(
+        root,
+        [
+            python,
             "tests/reset_drain/run.py",
             "--iverilog",
             iverilog,

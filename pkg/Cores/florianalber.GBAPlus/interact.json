@@ -93,6 +93,26 @@
             "value": 1
           }
         ]
+      },
+      {
+        "name": "Protect Cartridge Save",
+        "id": 32,
+        "type": "list",
+        "enabled": true,
+        "address": "0x9C",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "On",
+            "value": 1
+          }
+        ]
       }
     ],
     "messages": []

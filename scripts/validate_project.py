@@ -63,8 +63,10 @@ def validate_core(root: Path) -> None:
     version = metadata.get("version")
     if not isinstance(version, str) or SEMVER.fullmatch(version) is None:
         raise ValueError(f"core version must be semantic x.y.z, found {version!r}")
-    if core["framework"]["hardware"].get("cartridge_adapter") != -1:
-        raise ValueError("unused cartridge adapter must remain powered off (-1)")
+    # Play Cartridge: cart power on (bit 30), "Play Cartridge" in the asset
+    # browser (bit 24), and refuse it when an adapter is fitted (bit 16, ID 0).
+    if core["framework"]["hardware"].get("cartridge_adapter") != "0x41010000":
+        raise ValueError('cartridge_adapter must be "0x41010000" (Play Cartridge)')
     icon = (core_root / "icon.bin").read_bytes()
     if len(icon) != ICON_BYTES:
         raise ValueError(f"icon.bin is {len(icon)} bytes, expected {ICON_BYTES}")
@@ -128,6 +130,19 @@ def validate_data_slots(root: Path) -> None:
     if rtc_slot.get("extensions", [None])[0] != "rtc":
         raise ValueError("RTC sidecar's first extension must be rtc")
     print("Validated separate per-ROM RTC sidecar data slot")
+
+
+def validate_interact(root: Path) -> None:
+    # The Pocket stores menu settings by ID: two entries with one ID share one
+    # stored value, so a setting silently takes another one's value.
+    path = root / "pkg/Cores" / CORE_DIRECTORY / "interact.json"
+    variables = json.loads(path.read_text(encoding="utf-8"))["interact"]["variables"]
+    ids = [variable["id"] for variable in variables]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"interact.json menu IDs must be unique: {ids}")
+    addresses = [variable["address"] for variable in variables]
+    if len(addresses) != len(set(addresses)):
+        raise ValueError(f"interact.json addresses must be unique: {addresses}")
 
 
 def validate_manifest(root: Path) -> None:
@@ -241,6 +256,7 @@ def main() -> int:
         validate_json(root)
         validate_core(root)
         validate_data_slots(root)
+        validate_interact(root)
         validate_manifest(root)
         validate_public_identity(root)
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:

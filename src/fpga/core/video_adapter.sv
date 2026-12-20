@@ -253,8 +253,8 @@ module video_adapter (
         .CREDIT   ( "GBA-PLUS BY FLORIAN ALBER" ),
         .W        ( 240 ),       // fixed size: saves the layout logic
         .H        ( 160 ),
-        .TEXT     ( 0 ),         // no title, percentage or credit: the core is nearly full
-        .LEAN     ( 1 )          // fixed colours for the fill line and the label edge
+        .TEXT     ( 1 ),         // title, percentage and credit line
+        .LEAN     ( 0 )
     ) overlay (
         .clk        ( clk_vid ),
         .ce         ( vid_ce ),

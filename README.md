@@ -38,6 +38,7 @@ Compared with K3V GBA v0.1.5:
 | EWRAM write fix | Byte writes to work RAM no longer read the word back first. Fixes the warbling audio in Golden Sun. |
 | SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
+| Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory (black screen for a few seconds), saves and cartridge hardware are used live. |
 | Color Correction | Menu setting that applies a GBA screen curve (gamma 2.2). Works with every display mode and on the Dock. |
 | Force RTC (ROM Hacks) | K3V's RTC override, renamed so it is clear what it is for. |
 
@@ -61,7 +62,7 @@ Compared with K3V GBA v0.1.5:
 3. Put your ROMs and `gba_bios.bin` in `/Assets/gba/common/`.
 
 GBA Plus installs next to other GBA cores and shares their ROM, BIOS and save
-folders. It needs Pocket firmware 1.1 or newer; the display modes need 2.0.
+folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 
 ## Controls and settings
 
@@ -76,6 +77,7 @@ folders. It needs Pocket firmware 1.1 or newer; the display modes need 2.0.
 | Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
 | Color Correction | Off, On |
 | Force RTC (ROM Hacks) | Off, On |
+| Protect Cartridge Save | Off, On |
 
 Notes:
 
@@ -131,7 +133,7 @@ python3 scripts/run_tests.py   # regressions
 A successful build creates `dist/florianalber.GBAPlus_<version>.zip` with
 SHA-256 and provenance sidecars. Every push is built in GitHub Actions and has
 to pass the regressions, a clean Quartus compile without critical warnings,
-non-negative timing slack in all corners, and a resource budget of 17,900 ALMs
+non-negative timing slack in all corners, and a resource budget of 18,200 ALMs
 and 281 M10K blocks. Releases are cut by the `Release` workflow, which takes
 its notes from [CHANGELOG.md](CHANGELOG.md). [AUDIT_REPORT.md](AUDIT_REPORT.md)
 documents the K3V engineering audit this fork builds on.
@@ -147,6 +149,15 @@ GBA Plus exists because of the work of others:
   changes here follow its later releases.
 - [MiSTer GBA](https://github.com/MiSTer-devel/GBA_MiSTer) by Robert Peip
   (FPGAzumSpass) and contributors: the GBA core itself.
+- [BitBird GBA](https://github.com/kewalker/gba-core) by kewalker: the
+  reference for cartridge play. It showed that Play Cartridge works on the
+  Pocket by copying the ROM from the Game Pak into memory before the game
+  starts. GBA Plus follows that approach and took from its source the
+  `cartridge_adapter` value, the reading of the host's cartridge notice
+  (including the undocumented Game Pak bit) and the bus timing its ROM reader
+  uses, rescaled to this core's clock. The cartridge RTL here is written
+  separately and handles saves differently: the game talks to the save chip in
+  the cartridge directly instead of importing the save and writing it back.
 - [Analogue openFPGA](https://www.analogue.co/developer),
   [analogue-pocket-utils](https://github.com/agg23/analogue-pocket-utils) and
   [budude2/openfpga-GBC](https://github.com/budude2/openfpga-GBC).

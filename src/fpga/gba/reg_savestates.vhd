@@ -59,7 +59,7 @@ package pReg_savestates is
    
    -- memory
    constant REG_SAVESTATE_EEPROM          : regmap_type := ( 48,   31,      0,        1,        0,   readwrite);
-   constant REG_SAVESTATE_FLASH           : regmap_type := ( 49,   16,      0,        1,        0,   readwrite);
+   constant REG_SAVESTATE_FLASH           : regmap_type := ( 49,   31,      0,        1,        0,   readwrite);
    
    constant REG_SAVESTATE_SOUNDON         : regmap_type := ( 49,   20,     17,        1,        0,   readwrite);
    

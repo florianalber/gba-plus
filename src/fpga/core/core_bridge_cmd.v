@@ -15,6 +15,7 @@
 // because it should report PLL lock status
 //
 
+
 module core_bridge_cmd (
 
 input   wire            clk,
@@ -61,6 +62,12 @@ input   wire    [31:0]  savestate_size,
 input   wire    [31:0]  savestate_maxloadsize,
 
 output  reg             osnotify_inmenu,
+// OS Notify 0x00B1, sent while the core is in reset: the user chose "Play
+// Cartridge", cart power comes on at reset exit, and no adapter is fitted.
+// Bit 15 is not in the APF documentation; Pocket OS sets it for a Game Boy
+// Advance Game Pak and leaves it clear for Game Boy cartridges.
+output  reg             osnotify_cart_play,
+output  reg             osnotify_cart_sel,   // the user picked Play Cartridge, whatever is in the slot
 
 output  reg             savestate_start,        // core should detect rising edge on this,
 input   wire            savestate_start_ack,    // and then assert ack for at least 1 cycle
@@ -176,6 +183,8 @@ initial begin
     savestate_start <= 0;
     savestate_load <= 0;
     osnotify_inmenu <= 0;
+    osnotify_cart_play <= 0;
+    osnotify_cart_sel <= 0;
     
     status_setup_done_queue <= 0;
 end
@@ -394,6 +403,15 @@ always @(posedge clk) begin
         16'h00B0: begin
             // OS Notify: Menu State
             osnotify_inmenu <= host_20[0];
+            hstate <= ST_DONE_OK;
+        end
+        16'h00B1: begin
+            // OS Notify: Cartridge Adapter
+            if(!reset_n) begin
+                osnotify_cart_play <= host_20[24] & host_20[16] & host_20[15] &
+                                      (host_20[7:0] == 8'h00);
+                osnotify_cart_sel  <= host_20[24];
+            end
             hstate <= ST_DONE_OK;
         end
         default: begin
