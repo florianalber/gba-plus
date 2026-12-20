@@ -1310,6 +1310,7 @@ wire [31:0] rtc_loaded_timestamp;
 wire [41:0] rtc_loaded_savedtime;
 wire        rtc_data_captured;
 wire        rtc_record_present_sys;
+wire        rtc_sidecar_present_sys;
 
 wire [41:0] rtc_pocket_savedtime = {
     rtc_host_bcd[55:48], rtc_host_bcd[44:40], rtc_host_bcd[37:32],
@@ -1331,6 +1332,7 @@ rtc_persistence rtc_store (
     .loaded_savedtime      ( rtc_loaded_savedtime ),
     .load_complete         ( rtc_data_captured ),
     .stored_record_present ( rtc_record_present_sys ),
+    .sidecar_present       ( rtc_sidecar_present_sys ),
     .sidecar_record_valid  ( ),
     .legacy_record_valid   ( ),
     .unloader_accept       ( save_unloader_accept ),
@@ -1492,9 +1494,12 @@ always @(posedge clk_sys) begin
 end
 
 
-// Forward declaration; the menu-domain synchronizer is instantiated below.
-wire force_rtc_s;
-wire rtc_required_sys = quirk_gpio | force_rtc_s;
+// RTC games known from the quirk list, and games that brought an RTC sidecar
+// (a ROM hack detected in an earlier session), wait for the offline catch-up.
+// The sidecar arrives with the data slots, so this never changes after the
+// GBA has been released. Other games start at once; a ROM hack is detected
+// by its first RTC command.
+wire rtc_required_sys = quirk_gpio | rtc_sidecar_present_sys;
 
 // RTC games remain reset until offline catch-up has committed its shadow
 // calendar atomically. Non-RTC games do not depend on host RTC delivery.
@@ -1789,6 +1794,13 @@ synch_3 gpio_quirk_sync (
     .clk ( clk_74a )
 );
 
+wire rtc_inuse_s;
+synch_3 rtc_inuse_sync (
+    .i   ( rtc_inuse ),
+    .o   ( rtc_inuse_s ),
+    .clk ( clk_74a )
+);
+
 wire rtc_record_present_s;
 synch_3 rtc_record_present_sync (
     .i   ( rtc_record_present_sys ),
@@ -1806,7 +1818,11 @@ synch_3 rtc_record_present_sync (
 // bus_out FSM packs save bytes densely (1 byte per PSRAM byte), so these
 // sizes match the actual save type sizes. No 4× DWORD expansion.
 // Cart save stays canonical; RTC gets an independent 16-byte size entry.
-wire        rtc_active = gpio_quirk_s | force_rtc;
+// RTC detected during play (ROM hacks outside the quirk list) also enables
+// the RTC record. This relies on Pocket reading the slot size again when it
+// writes the save; if it only reads it at boot, such a game simply starts
+// from the Pocket clock next time, which is the correct time anyway.
+wire        rtc_active = gpio_quirk_s | rtc_inuse_s;
 wire [31:0] save_size_bytes = flash_1m_s ? 32'h0002_0000 : 32'h0001_0000;
 wire [31:0] rtc_size_bytes = (rtc_active | rtc_record_present_s) ? 32'd16 : 32'd0;
 
@@ -1843,7 +1859,6 @@ end
 // snapshot every 0.25 s (15 s back), there is no button turbo, and color
 // correction has one curve (GBA 2.2).
 reg ff_toggle = 0;          // 0 = Hold, 1 = Toggle
-reg force_rtc = 0;          // 0 = Off, 1 = Force enable RTC/GPIO
 // Every list in interact.json numbers its options 0, 1, 2 in menu order, so
 // an option's value equals its position and it does not matter which of the
 // two the Pocket takes "defaultval" (or a stored setting) to be.
@@ -1867,7 +1882,6 @@ always @(posedge clk_74a) begin
         // color curve -> On. Fast Forward Speed has a new interact id, so its
         // stored value is dropped and the default (2x) applies.
         32'h80: ff_toggle      <= (bridge_wr_data[1:0] == 2'd1);
-        32'h84: force_rtc      <= bridge_wr_data[0];
         32'h9C: cart_protect   <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
         32'h98: color_on       <= (bridge_wr_data[2:0] != 3'd0);
@@ -1879,7 +1893,6 @@ end
 wire ff_toggle_s;
 synch_3 ff_toggle_sync(ff_toggle, ff_toggle_s, clk_sys);
 
-synch_3 force_rtc_sync(force_rtc, force_rtc_s, clk_sys);
 synch_3 cart_protect_sync(cart_protect, cart_protect_s, clk_sys);
 
 wire [1:0] ff_speed_s;
@@ -2209,7 +2222,7 @@ gba_top #(
     .load_state          ( gba_load ),
     .rewind_mode         ( rw_mode ),
     .maxpixels           ( quirk_sprite ),
-    .specialmodule       ( quirk_gpio | force_rtc_s ),
+    .specialmodule       ( quirk_gpio ),
     // solar/tilt/rumble removed to save ALMs
     .savestate_number    ( 0 ),
     // RTC
@@ -2220,6 +2233,7 @@ gba_top #(
     .RTC_saveLoaded      ( rtc_save_loaded ),
     .RTC_timestampOut    ( rtc_timestamp_out ),
     .RTC_savedtimeOut    ( rtc_savedtime_out ),
+    .RTC_title_reset     ( ~dataslot_allcomplete_s ),
     .RTC_inuse           ( rtc_inuse ),
     .RTC_initDone        ( rtc_init_done ),
     // SDRAM (ROM reads — muxed with staging in sdram_pocket section)

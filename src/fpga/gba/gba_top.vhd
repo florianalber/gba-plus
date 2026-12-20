@@ -63,7 +63,8 @@ entity gba_top is
       RTC_saveLoaded        : in     std_logic;                     -- must be 0 when loading new game, should go and stay 1 when RTC was loaded and values are valid
       RTC_timestampOut      : out    std_logic_vector(31 downto 0); -- timestamp to be saved
       RTC_savedtimeOut      : out    std_logic_vector(41 downto 0); -- time structure to be saved
-      RTC_inuse             : out    std_logic := '0';              -- will indicate that RTC is in use and should be saved on next saving
+      RTC_title_reset       : in     std_logic := '0';              -- new title loaded: forget RTC detection
+      RTC_inuse             : out    std_logic := '0';              -- game has sent an RTC command (automatic RTC detection)
       RTC_initDone          : out    std_logic := '0';              -- offline elapsed time has been committed atomically
       -- sdram interface
       sdram_read_ena        : out    std_logic;                     -- triggered once for read request 
@@ -252,6 +253,7 @@ architecture arch of gba_top is
    signal GPIO_writeEna        : std_logic;
    signal GPIO_addr            : std_logic_vector(1 downto 0);
    signal GPIO_readable        : std_logic;
+   signal rtc_detected         : std_logic;
    
    signal gbaon                : std_logic := '0';
    signal gpu_out_active       : std_logic;
@@ -515,6 +517,8 @@ begin
    
    -- Wire save/load signals directly (statemanager removed for Pocket)
    savestate_savestate <= save_state;
+   RTC_inuse <= rtc_detected;
+
    savestate_loadstate <= load_state;
    savestate_address   <= Softmap_SaveState_ADDR;
    
@@ -543,7 +547,8 @@ begin
       RTC_saveLoaded       => RTC_saveLoaded,    
       RTC_timestampOut     => RTC_timestampOut,  
       RTC_savedtimeOut     => RTC_savedtimeOut,  
-      RTC_inuse            => RTC_inuse,
+      RTC_title_reset      => RTC_title_reset,
+      RTC_inuse            => rtc_detected,
       RTC_initDone         => RTC_initDone,
 
       dummy                => '0'
@@ -662,6 +667,7 @@ begin
       PALETTE_OAM_we       => PALETTE_OAM_we,
 
       specialmodule        => specialmodule,
+      rtc_detected         => rtc_detected,
       GPIO_readEna         => GPIO_readEna,
       GPIO_done            => GPIO_done,    
       GPIO_Din             => GPIO_Din,     

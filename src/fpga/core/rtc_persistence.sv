@@ -28,6 +28,7 @@ module rtc_persistence #(
     output reg  [41:0] loaded_savedtime,
     output reg         load_complete,
     output wire        stored_record_present,
+    output wire        sidecar_present,      // all sidecar words arrived (known before the slots complete)
     output wire        sidecar_record_valid,
     output wire        legacy_record_valid,
 
@@ -169,6 +170,7 @@ module rtc_persistence #(
     wire validation_bcd_valid = bcd_time_valid(validation_savedtime);
 
     assign sidecar_record_valid = sidecar_record_valid_r;
+    assign sidecar_present      = sidecar_record_complete;
     assign legacy_record_valid  = legacy_record_valid_r;
 
     // A complete sidecar is preserved even if its contents are invalid: the
