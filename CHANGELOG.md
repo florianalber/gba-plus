@@ -2,17 +2,22 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
-## Unreleased
+## v0.3.0
 
 ### Added
 
 - **Play Cartridge.** Choose it in the file browser to play a Game Boy Advance
-  cartridge from the Pocket's slot. The ROM is copied into memory first (a
-  few seconds with a black screen), then the game
-  runs like a ROM file with rewind, Memories and fast forward. Saves, the
-  clock and other cartridge hardware are used live on the cartridge.
+  cartridge from the Pocket's slot. The ROM is copied into memory first,
+  behind a loading screen with the game's title and the progress; then the
+  game runs like a ROM file with rewind, Memories and fast forward. Saves, the
+  clock and other cartridge hardware are used live on the cartridge. Tested
+  on hardware with EEPROM-save cartridges; SRAM and Flash saves are tested in
+  simulation only, sleep and wake with a cartridge are untested. There is no
+  copy of the cartridge save on the SD card.
 - **Protect Cartridge Save.** A setting that keeps the core from ever writing
   to the cartridge's save chip.
+- **Speed icon.** A small icon in the top right corner while fast forward,
+  slow motion or rewind is on.
 - **Slow motion.** **Fast Forward Speed** has a new 0.5x option. It uses the
   fast-forward button and is silent, like fast forward.
 - **Straight into the game.** The BIOS intro (logo and chime) is skipped: after
