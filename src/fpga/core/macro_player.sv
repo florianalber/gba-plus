@@ -10,10 +10,11 @@
 //   A B L R          the GBA buttons of that name
 //   S  E             Start, sElect
 //   ^  V  <  >       D-pad up, down, left, right
-//   number           frames to wait after the step (GBA frames, so the
-//                    sequence keeps its timing at 0.5x, 2x and 3x)
+//   number           frames to wait after the step, up to 4095 (GBA frames,
+//                    so the sequence keeps its timing at 0.5x, 2x and 3x)
 //   ?number          random wait: number AND a free running LFSR, so ?63
-//                    waits 0..63 frames (use 2^n-1 for an even spread)
+//                    waits 0..63 frames (up to 255; use 2^n-1 for an even
+//                    spread)
 //   *                hold the buttons for "number" frames instead of tapping
 //   # ...            comment up to the end of the line
 // Everything else (spaces, '+', ',', CR) is ignored; letters are case-blind.
@@ -92,15 +93,15 @@ localparam ST_IDLE  = 3'd0,
 reg  [2:0] st      = ST_IDLE;
 reg  [9:0] ptr     = 10'd0;                 // byte position in the file
 reg  [9:0] btn     = 10'd0;                 // buttons of the current step
-reg [15:0] num     = 16'd0;                 // number of the current step
+reg [11:0] num     = 12'd0;                 // number of the current step
 reg        f_hold  = 1'b0;                  // '*' seen
 reg        f_rnd   = 1'b0;                  // '?' seen
 reg        f_cmt   = 1'b0;                  // inside a comment
 reg        f_last  = 1'b0;                  // end of file reached
-reg [15:0] cnt     = 16'd0;                 // frames left in PRESS / GAP
+reg [11:0] cnt     = 12'd0;                 // frames left in PRESS / GAP
 reg  [9:0] out     = 10'd0;
 reg        trig_q  = 1'b0;
-reg [15:0] lfsr    = 16'hACE1;
+reg  [7:0] lfsr    = 8'hE1;
 reg [31:0] word_q  = 32'd0;
 
 assign active = (st != ST_IDLE);
@@ -109,7 +110,9 @@ assign keys   = out;
 always @(posedge clk_sys) word_q <= text[ptr[9:2]];
 
 wire [7:0] ch = word_q[{ptr[1:0], 3'b000} +: 8];
-wire [7:0] uc = (ch >= "a" && ch <= "z") ? ch - 8'd32 : ch;   // case-blind
+// Bit 5 is dropped, which folds lower case onto upper case. The case labels
+// below are the characters in this 7-bit form, {ch[7:6], ch[4:0]}.
+wire [6:0] uc = {ch[7:6], ch[4:0]};
 wire       is_digit = (ch >= "0" && ch <= "9");
 wire       at_end   = (!full_s && ptr[9:2] >= len_s) || ch == 8'd0 || (&ptr);
 wire       step_end = at_end || ch == 8'h0A || ch == ";";
@@ -117,29 +120,29 @@ wire       step_end = at_end || ch == 8'h0A || ch == ";";
 reg  [9:0] ch_btn;
 always @* begin
     case (uc)
-    "A": ch_btn = 10'b00_0000_0001;
-    "B": ch_btn = 10'b00_0000_0010;
-    "E": ch_btn = 10'b00_0000_0100;     // Select
-    "S": ch_btn = 10'b00_0000_1000;     // Start
-    ">": ch_btn = 10'b00_0001_0000;
-    "<": ch_btn = 10'b00_0010_0000;
-    "^": ch_btn = 10'b00_0100_0000;
-    "V": ch_btn = 10'b00_1000_0000;
-    "R": ch_btn = 10'b01_0000_0000;
-    "L": ch_btn = 10'b10_0000_0000;
+    7'h21: ch_btn = 10'b00_0000_0001;   // A
+    7'h22: ch_btn = 10'b00_0000_0010;   // B
+    7'h25: ch_btn = 10'b00_0000_0100;   // E = Select
+    7'h33: ch_btn = 10'b00_0000_1000;   // S = Start
+    7'h1E: ch_btn = 10'b00_0001_0000;   // >
+    7'h1C: ch_btn = 10'b00_0010_0000;   // <
+    7'h3E: ch_btn = 10'b00_0100_0000;   // ^
+    7'h36: ch_btn = 10'b00_1000_0000;   // V
+    7'h32: ch_btn = 10'b01_0000_0000;   // R
+    7'h2C: ch_btn = 10'b10_0000_0000;   // L
     default: ch_btn = 10'd0;
     endcase
 end
 
 wire trig_rise = trigger && !trig_q;
-wire [15:0] wait_frames = f_rnd ? (num & lfsr) : num;
+wire [11:0] wait_frames = f_rnd ? {4'd0, num[7:0] & lfsr} : num;
 
 always @(posedge clk_sys) begin
     trig_q <= trigger;
-    lfsr   <= {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+    lfsr   <= {lfsr[6:0], lfsr[7] ^ lfsr[5] ^ lfsr[4] ^ lfsr[3]};
 
-    if (frame && cnt != 16'd0 && (st == ST_PRESS || st == ST_GAP))
-        cnt <= cnt - 16'd1;
+    if (frame && cnt != 12'd0 && (st == ST_PRESS || st == ST_GAP))
+        cnt <= cnt - 12'd1;
 
     case (st)
     ST_IDLE: begin
@@ -159,14 +162,14 @@ always @(posedge clk_sys) begin
         if (step_end) begin
             f_cmt  <= 1'b0;
             f_last <= at_end;
-            if (btn == 10'd0 && num != 16'd0) begin
+            if (btn == 10'd0 && num != 12'd0) begin
                 cnt <= wait_frames;             // a line with only a wait
                 st  <= ST_GAP;
             end else if (btn != 10'd0) begin
                 out <= btn;
-                cnt <= f_hold ? (num == 16'd0 ? 16'd1 : num) : HOLD;
+                cnt <= f_hold ? (num == 12'd0 ? 12'd1 : num) : HOLD;
                 // number now only matters for the gap after a tap
-                if (f_hold) num <= 16'd0;
+                if (f_hold) num <= 12'd0;
                 st  <= ST_PRESS;
             end else if (at_end) begin
                 st  <= ST_IDLE;
@@ -175,19 +178,19 @@ always @(posedge clk_sys) begin
             if (ch == "#")       f_cmt  <= 1'b1;
             else if (ch == "*")  f_hold <= 1'b1;
             else if (ch == "?")  f_rnd  <= 1'b1;
-            else if (is_digit)   num    <= {num[12:0], 3'b000} + {num[14:0], 1'b0} + {12'd0, ch[3:0]};
+            else if (is_digit)   num    <= {num[8:0], 3'b000} + {num[10:0], 1'b0} + {8'd0, ch[3:0]};
             else                 btn    <= btn | ch_btn;
         end
     end
 
     // Buttons down until the frame count runs out.
-    ST_PRESS: if (cnt == 16'd0 || (frame && cnt == 16'd1)) begin
+    ST_PRESS: if (cnt == 12'd0 || (frame && cnt == 12'd1)) begin
         out <= 10'd0;
-        cnt <= wait_frames + 16'd1;     // at least one frame released
+        cnt <= wait_frames + 12'd1;     // at least one frame released
         st  <= ST_GAP;
     end
 
-    ST_GAP: if (cnt == 16'd0 || (frame && cnt == 16'd1)) begin
+    ST_GAP: if (cnt == 12'd0 || (frame && cnt == 12'd1)) begin
         {btn, num, f_hold, f_rnd} <= 0;
         st <= f_last ? ST_IDLE : ST_READ;
     end
