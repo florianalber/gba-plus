@@ -4,24 +4,6 @@
 // against the free-running raster. The test fails on torn frames, frame
 // lengths outside 227..229 lines, or if line 0 is not read 0.1..0.5 ms after
 // the GPU wrote it once the lock has settled.
-//
-// iverilog cannot elaborate the VHDL color correction, so this file carries a
-// pass-through model of gba_gpu_colorshade with the same six-clock latency.
-// The real module is checked by tests/video/tb_colorshade.vhd (GHDL).
-module gba_gpu_colorshade(
-  input clk100, input [2:0] shade_mode,
-  input [31:0] pixel_in_x, pixel_in_2x, pixel_in_y, pixel_in_addr,
-  input [14:0] pixel_in_data, input pixel_in_we,
-  output [31:0] pixel_out_x, pixel_out_2x, pixel_out_y, pixel_out_addr,
-  output [17:0] pixel_out_data, output pixel_out_we);
-  reg [14:0] p [1:6];
-  integer i;
-  always @(posedge clk100) begin
-    p[1] <= pixel_in_data;
-    for (i = 2; i <= 6; i = i + 1) p[i] <= p[i-1];
-  end
-  assign pixel_out_data = {p[6][14:10], p[6][14], p[6][9:5], p[6][9], p[6][4:0], p[6][4]};
-endmodule
 
 module tb_video_adapter_lock;
   parameter integer START_LINE = 20;    // GPU phase offset at start, in lines (raster vs GPU)
@@ -47,7 +29,7 @@ module tb_video_adapter_lock;
   wire [23:0] video_rgb; wire video_de, video_vs, video_hs, video_skip;
 
   video_adapter dut(.clk_sys(clk_sys), .clk_vid(clk_vid), .reset(reset),
-    .pixel_addr(pixel_addr), .pixel_data(pixel_data), .pixel_we(pixel_we), .lock_enable(lock_enable), .shade_mode(3'd0),
+    .pixel_addr(pixel_addr), .pixel_data(pixel_data), .pixel_we(pixel_we), .lock_enable(lock_enable),
     .ind_state(3'd0), .load_on(1'b0), .load_save(1'b0), .load_err(2'd0), .load_progress(8'd0), .load_title(96'd0),
     .video_rgb(video_rgb), .video_de(video_de), .video_vs(video_vs), .video_hs(video_hs), .video_skip(video_skip));
 

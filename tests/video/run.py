@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run raster phase-lock and color correction regressions for the video path."""
+"""Run the raster phase-lock regression for the video path."""
 
 from __future__ import annotations
 
@@ -34,7 +34,6 @@ def main() -> int:
     args = parser.parse_args()
     iverilog = resolve_tool(args.iverilog, "iverilog")
     vvp = resolve_tool(args.vvp, "vvp")
-    ghdl = resolve_tool(args.ghdl, "ghdl")
 
     # START_LINE 20: raster ~1 frame late, lock by lengthening frames.
     # START_LINE 206: raster ~23 lines late, lock by shortening frames.
@@ -50,11 +49,6 @@ def main() -> int:
             run(cmd)
             run([vvp, "-n", out, "-none"])
 
-        # Color correction behind the framebuffer (VHDL, so GHDL).
-        work = ["--std=08", f"--workdir={tmp}"]
-        run([ghdl, "-a", *work, "src/fpga/gba/gba_gpu_colorshade.vhd",
-             str(TEST_DIR / "tb_colorshade.vhd")])
-        run([ghdl, "--elab-run", *work, "tb_colorshade", "--assert-level=error"])
     return 0
 
 
