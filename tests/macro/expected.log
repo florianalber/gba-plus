@@ -1,0 +1,18 @@
+F1 keys=0000000000 active=1
+F1 keys=0000001111 active=1
+F5 keys=0000000000 active=1
+F21 keys=0000000011 active=1
+F25 keys=0000000000 active=1
+F28 keys=0001000000 active=1
+F34 keys=0000000000 active=1
+F37 keys=0000110000 active=1
+F41 keys=0000000000 active=1
+F42 keys=0010000000 active=1
+F46 keys=0000000000 active=1
+done at F47
+F47 keys=0000000000 active=0
+F49 keys=0000000000 active=1
+F49 keys=0000001111 active=1
+F53 keys=0000000000 active=1
+F54 keys=0000000000 active=0
+after abort active=0 keys=0000000000

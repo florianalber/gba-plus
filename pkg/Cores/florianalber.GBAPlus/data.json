@@ -40,6 +40,16 @@
         "nonvolatile": true,
         "address": "0x21000000",
         "size_exact": 16
+      },
+      {
+        "name": "Macro",
+        "id": 12,
+        "required": false,
+        "parameters": "0x203",
+        "filename": "macro.bin",
+        "extensions": ["bin"],
+        "address": "0x50000000",
+        "size_maximum": "0x400"
       }
     ]
   }

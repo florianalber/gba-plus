@@ -99,6 +99,7 @@ entity gba_top is
       save_flash            : out    std_logic;
       save_bus_idle         : out    std_logic;
       load_done             : out    std_logic;                     -- savestate successfully loaded
+      vblank_out            : out    std_logic;                     -- pulse at the start of each GBA vblank
       savestate_busy        : out    std_logic;                     -- high while save/load in progress
       sleep_external        : in     std_logic := '0';              -- external pause (Phase 1 staging)
       -- Keys - all active high
@@ -356,6 +357,9 @@ architecture arch of gba_top is
    signal CyclesVsync     : unsigned(31 downto 0) := (others => '0');
    signal bench_slow      : integer range 0 to 1685375 := 0;
 begin
+
+   vblank_out <= vblank_trigger;
+
 
    cart_burst <= dma_on;
  

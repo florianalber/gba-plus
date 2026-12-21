@@ -37,9 +37,6 @@ module video_adapter (
     input  wire        pixel_we,
     input  wire        lock_enable,   // clk_sys domain: 1 = steer raster to GPU (off during fast-forward)
 
-    // Color correction mode (clk_vid domain): 0 = off, 1..4 = modes
-    input  wire [2:0]  shade_mode,
-
     // Pictures the core draws itself (screen_overlay.sv), any clock domain, sampled once per frame:
     // the Fast Forward / rewind icon and the loading screen for a physical cartridge.
     input  wire [2:0]  ind_state,     // 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind
@@ -84,9 +81,7 @@ module video_adapter (
     localparam int unsigned AHEAD_WRAP_MAX = LOCK_LINE + V_TOTAL / 2 - V_TOTAL;  // 110
 
     // === Framebuffer (dual-clock BRAM) ===
-    // 38,400 x 15-bit raw GBA color. Color correction is applied after the
-    // read (gba_gpu_colorshade below), so only 15 bits are stored and a
-    // change of the color setting shows on the very next raster frame.
+    // 38,400 x 15-bit raw GBA color.
     // max_depth = 2048 makes Quartus slice the RAM as 2048x5 M10K blocks.
     // Port A (clk_sys): GPU writes at arbitrary addresses
     // Port B (clk_vid): Raster scan reads linearly
@@ -186,31 +181,22 @@ module video_adapter (
             pixel_read <= framebuffer[read_addr];
     end
 
-    // === Color correction (clk_vid domain) ===
-    // Free-running pipeline with a fixed latency of SHADE_LAT clocks. In
-    // mode 0 it passes the raw color through, expanded to 6 bits/channel.
-    // It sits behind the framebuffer, so the GPU, save states and rewind
-    // never see it.
+    // === Pixel delay (clk_vid domain) ===
+    // The color correction that used to sit here was removed to make room
+    // for the macro player. Its fixed latency of SHADE_LAT clocks is kept as
+    // a plain delay, so sync, overlay and raster lock keep their alignment.
     localparam int unsigned SHADE_LAT = 6;  // even, keeps the vid_ce phase
 
-    wire [17:0] pixel_shaded;
+    reg  [14:0] pixel_pipe [1:SHADE_LAT];
+    always @(posedge clk_vid) begin
+        pixel_pipe[1] <= pixel_read;
+        for (int i = 2; i <= SHADE_LAT; i++)
+            pixel_pipe[i] <= pixel_pipe[i - 1];
+    end
 
-    gba_gpu_colorshade colorshade (
-        .clk100         ( clk_vid ),
-        .shade_mode     ( shade_mode ),
-        .pixel_in_x     ( 0 ),
-        .pixel_in_2x    ( 0 ),
-        .pixel_in_y     ( 0 ),
-        .pixel_in_addr  ( 0 ),
-        .pixel_in_data  ( pixel_read ),
-        .pixel_in_we    ( 1'b0 ),
-        .pixel_out_x    ( ),
-        .pixel_out_2x   ( ),
-        .pixel_out_y    ( ),
-        .pixel_out_addr ( ),
-        .pixel_out_data ( pixel_shaded ),
-        .pixel_out_we   ( )
-    );
+    wire [14:0] pixel_raw = pixel_pipe[SHADE_LAT];
+    wire [17:0] pixel_shaded = {pixel_raw[14:10], pixel_raw[14], pixel_raw[9:5], pixel_raw[9],
+                                pixel_raw[4:0], pixel_raw[4]};
 
     // === Color Expansion: 6-bit -> 8-bit ===
     // Replicate top 2 bits into bottom 2 for full [0..255] range

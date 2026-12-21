@@ -39,7 +39,7 @@ Compared with K3V GBA v0.1.5:
 | SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
 | Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory behind a loading screen with the game's title, saves and cartridge hardware are used live. |
-| Color Correction | Menu setting that applies a GBA screen curve (gamma 2.2). Works with every display mode and on the Dock. |
+| Macros | Select + X plays a button sequence from `macro.bin`, for example a soft reset up to a shiny encounter. Written as text on the converter page `tools/macro/index.html`. |
 | Automatic RTC detection | ROM hacks with a real-time clock are recognized by their first clock command, so there is no RTC override setting to forget. |
 
 ## What was removed
@@ -70,12 +70,12 @@ folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 | --- | --- |
 | Y | Fast forward or slow motion (hold or toggle) |
 | X | Rewind (hold) |
+| Select + X | Start or stop the macro |
 
 | Setting | Options (default first) |
 | --- | --- |
 | Fast Forward Mode | Hold, Toggle |
 | Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
-| Color Correction | Off, On |
 | Protect Cartridge Save | Off, On |
 
 Notes:
@@ -84,9 +84,12 @@ Notes:
   turbo.
 - Slow motion is silent, like fast forward.
 - Rewind keeps its history in memory only. It is gone after you quit the game.
-- Leave Color Correction off when you use the Pocket's "Original GBA LCD"
-  display modes. Those already correct the colors, and both together correct
-  twice.
+- There is no color correction in the core any more (it made room for
+  macros). The Pocket's "Original GBA LCD" display modes correct the colors.
+- A macro is one step per line of text, such as `A 120` (press A, then wait
+  120 frames). Convert it on `tools/macro/index.html` and copy `macro.bin` to
+  `/Assets/gba/florianalber.GBAPlus/`. Waits count game frames, so a macro
+  keeps its timing in fast forward. Rewind or a reset stops it.
 - The real-time clock needs no setting. Games from the built-in list start
   with it; any other game (for example a ROM hack) gets it as soon as it talks
   to the clock.
