@@ -324,8 +324,10 @@ always @(posedge clk) begin
             end
         end
         16'h0082: begin
-            // Data slot request write
-            dataslot_allcomplete <= 0;
+            // Data slot request write. Reloading the macro text (slot 12)
+            // while a game runs must not look like a new boot: the core
+            // holds the GBA in reset while all-complete is low.
+            if (host_20[15:0] != 16'd12) dataslot_allcomplete <= 0;
             dataslot_requestwrite <= 1;
             dataslot_requestwrite_id <= host_20[15:0];
             dataslot_requestwrite_size <= host_24;

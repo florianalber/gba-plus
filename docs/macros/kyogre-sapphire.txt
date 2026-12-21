@@ -1,0 +1,12 @@
+# Pokemon Sapphire, Kyogre: soft reset up to the battle.
+# Copy as macro.txt to /Assets/gba/florianalber.GBAPlus/ on the SD card.
+# Select + X starts it, Select + X again stops it.
+# Wait times are GBA frames (60 = 1 s). Adjust them to your game.
+ABSE 240   # soft reset (A+B+Start+Select), wait for the intro
+A 150      # skip the intro to the title screen
+A 120      # title screen -> Continue menu
+A 300      # load the save
+?63        # random 0..63 frames, so the battle does not start on the same frame
+^ 60       # face / talk to Kyogre
+A 120      # Kyogre's cry
+A          # start the battle

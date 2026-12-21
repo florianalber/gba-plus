@@ -863,6 +863,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../core/reset_drain_gate.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/save_state_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/rewind_ctrl.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../core/macro_player.sv
 
 # GBA core VHDL — MEM library (SyncRam primitives)
 set_global_assignment -name VHDL_FILE ../gba/SyncFifo.vhd -library MEM

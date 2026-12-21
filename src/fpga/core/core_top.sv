@@ -1981,20 +1981,49 @@ synch_3 #(.WIDTH(32)) cont1_sync (
 // X button (bit 6) — Rewind, not a GBA button. Always on, a snapshot every
 // 0.25 s (rate 3), 15 s back.
 wire [1:0] rewind_rate_eff = 2'd3;
-wire rewind_button = cont1_key_s[6];
 wire rewind_active;          // stepping back: pad ignored, audio muted
-wire pad_on = ~rewind_active;
 
-wire key_a      = cont1_key_s[4] & pad_on;
-wire key_b      = cont1_key_s[5] & pad_on;
-wire key_select = cont1_key_s[14] & pad_on;
-wire key_start  = cont1_key_s[15] & pad_on;
-wire key_up     = cont1_key_s[0] & pad_on;
-wire key_down   = cont1_key_s[1] & pad_on;
-wire key_left   = cont1_key_s[2] & pad_on;
-wire key_right  = cont1_key_s[3] & pad_on;
-wire key_r      = cont1_key_s[9] & pad_on;
-wire key_l      = cont1_key_s[8] & pad_on;
+`ifndef NO_MACRO_PLAYER
+// Macro player (prototype): Select + X starts or stops the button sequence
+// from the data slot "Macro" (macro_player.sv). With Select held, X is not
+// rewind. While the macro runs it owns the GBA buttons.
+wire       gba_vblank;
+wire       macro_active;
+wire [9:0] macro_keys;
+wire rewind_button = cont1_key_s[6] & ~cont1_key_s[14];
+
+macro_player macro (
+    .clk_74a              ( clk_74a ),
+    .bridge_wr            ( bridge_wr ),
+    .bridge_endian_little ( bridge_endian_little ),
+    .bridge_addr          ( bridge_addr ),
+    .bridge_wr_data       ( bridge_wr_data ),
+    .clk_sys              ( clk_sys ),
+    .reset                ( reset_gba ),
+    .frame                ( gba_vblank ),
+    .trigger              ( cont1_key_s[6] & cont1_key_s[14] ),
+    .abort                ( rewind_active ),
+    .active               ( macro_active ),
+    .keys                 ( macro_keys )
+);
+wire pad_on = ~rewind_active & ~macro_active;
+`else
+wire       gba_vblank;
+wire [9:0] macro_keys = 10'd0;
+wire rewind_button = cont1_key_s[6];
+wire pad_on = ~rewind_active;
+`endif
+
+wire key_a      = (cont1_key_s[4]  & pad_on) | macro_keys[0];
+wire key_b      = (cont1_key_s[5]  & pad_on) | macro_keys[1];
+wire key_select = (cont1_key_s[14] & pad_on) | macro_keys[2];
+wire key_start  = (cont1_key_s[15] & pad_on) | macro_keys[3];
+wire key_right  = (cont1_key_s[3]  & pad_on) | macro_keys[4];
+wire key_left   = (cont1_key_s[2]  & pad_on) | macro_keys[5];
+wire key_up     = (cont1_key_s[0]  & pad_on) | macro_keys[6];
+wire key_down   = (cont1_key_s[1]  & pad_on) | macro_keys[7];
+wire key_r      = (cont1_key_s[9]  & pad_on) | macro_keys[8];
+wire key_l      = (cont1_key_s[8]  & pad_on) | macro_keys[9];
 
 // Y button (bit 7) — Fast Forward, not a GBA button
 // Hold mode: active while button pressed
@@ -2255,6 +2284,7 @@ gba_top #(
     .save_flash          (),
     .save_bus_idle       ( gba_save_bus_idle ),
     .load_done           ( ss_load_done ),
+    .vblank_out          ( gba_vblank ),
     .savestate_busy      ( ss_busy ),
     .sleep_external      ( (ss_loading & ~rw_owner) | save_unload_pause | rw_pause | reset_drain_pause ),
     // Input
