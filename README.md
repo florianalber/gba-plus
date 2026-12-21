@@ -10,6 +10,9 @@ a fork of [K3V GBA](https://github.com/K3v-68/k3v-gba) that adds:
 - **Rewind** on X, about 15 seconds back.
 - **Fast forward you can actually play at**: throttled to 2x by default instead
   of running as fast as the core can go.
+- **Macros**: Select + X plays a button sequence you wrote yourself, for
+  example a soft reset up to a shiny encounter.
+- **Your GBA cartridges**, played from the Pocket's slot.
 - **Safer saves and memory timing**: protection against corrupted saves when
   you quit a game, and SDRAM timing that follows the datasheet.
 
@@ -87,9 +90,11 @@ Notes:
 - There is no color correction in the core any more (it made room for
   macros). The Pocket's "Original GBA LCD" display modes correct the colors.
 - A macro is one step per line of text, such as `A 120` (press A, then wait
-  120 frames). Convert it on `tools/macro/index.html` and copy `macro.bin` to
-  `/Assets/gba/florianalber.GBAPlus/`. Waits count game frames, so a macro
-  keeps its timing in fast forward. Rewind or a reset stops it.
+  120 frames). To convert it, download this repository (Code > Download ZIP),
+  open `tools/macro/index.html` in a browser and copy the resulting
+  `macro.bin` to `/Assets/gba/florianalber.GBAPlus/`. Waits count game
+  frames, so a macro keeps its timing in fast forward. Rewind or a reset stops
+  it.
 - The real-time clock needs no setting. Games from the built-in list start
   with it; any other game (for example a ROM hack) gets it as soon as it talks
   to the clock.
@@ -150,7 +155,7 @@ GBA Plus exists because of the work of others:
 - [K3V GBA](https://github.com/K3v-68/k3v-gba) by K3V: the direct base of this
   fork.
 - [mincer-ray/openfpga-GBA](https://github.com/mincer-ray/openfpga-GBA): the
-  Pocket port K3V is derived from. The EWRAM, GPIO and color correction
+  Pocket port K3V is derived from. The EWRAM, GPIO and RTC detection
   changes here follow its later releases.
 - [MiSTer GBA](https://github.com/MiSTer-devel/GBA_MiSTer) by Robert Peip
   (FPGAzumSpass) and contributors: the GBA core itself.

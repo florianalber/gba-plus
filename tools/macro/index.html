@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GBA Plus Makros</title>
-<meta name="claude:search" content="Ein Umwandler für Tastenmakros des Analogue-Pocket-Cores GBA Plus. Man schreibt eine Tastenfolge als Text, sieht sie als Zeitleiste und lädt die Datei macro.bin für die SD-Karte herunter. Ähnlich einem Makro-Editor oder Input-Recorder für Emulatoren.">
+<title>GBA Plus Macros</title>
+<meta name="claude:search" content="A converter for button macros of the Analogue Pocket core GBA Plus. You write a button sequence as text, see it as a timeline and download the file macro.bin for the SD card. Similar to a macro editor or input recorder for emulators.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -48,59 +48,59 @@ code{font-family:ui-monospace,Menlo,monospace}
 </head>
 <body>
 <header>
-  <h1>GBA Plus Makros</h1>
-  <p>Tastenfolge als Text schreiben, prüfen und als <code>macro.bin</code> für die SD-Karte holen. Im Spiel startet Select + X die Folge, Select + X noch einmal stoppt sie.</p>
+  <h1>GBA Plus Macros</h1>
+  <p>Write a button sequence as text, check it and get it as <code>macro.bin</code> for the SD card. In the game, Select + X starts the sequence and Select + X again stops it.</p>
 </header>
 <main>
   <section>
-    <h2>Makro</h2>
-    <label for="src" class="t">Eine Zeile ist ein Schritt. Beispiel unten: Kyogre in Pokémon Saphir, Zeiten geschätzt.</label>
+    <h2>Macro</h2>
+    <label for="src" class="t">One line is one step. Example below: Kyogre in Pokémon Sapphire, with estimated times.</label>
     <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     <ul id="err"></ul>
     <div class="row">
-      <button id="dl" class="go" type="button">macro.bin herunterladen</button>
-      <select id="preset" aria-label="Vorlage laden">
-        <option value="">Vorlage laden …</option>
-        <option value="kyogre">Kyogre (Saphir)</option>
-        <option value="sr">Nur Soft Reset + Laden</option>
+      <button id="dl" class="go" type="button">Download macro.bin</button>
+      <select id="preset" aria-label="Load a preset">
+        <option value="">Load a preset …</option>
+        <option value="kyogre">Kyogre (Sapphire)</option>
+        <option value="sr">Only soft reset + load</option>
       </select>
     </div>
     <p id="msg"></p>
   </section>
   <section>
-    <h2>Ablauf</h2>
-    <div id="sum"><div><b id="dur">0 s</b><span>pro Durchlauf</span></div><div><b id="cnt">0</b><span>Schritte von 255</span></div></div>
+    <h2>Sequence</h2>
+    <div id="sum"><div><b id="dur">0 s</b><span>per run</span></div><div><b id="cnt">0</b><span>steps of 255</span></div></div>
     <ul id="steps"></ul>
   </section>
   <section class="full">
-    <h2>Schreibweise</h2>
+    <h2>Syntax</h2>
     <dl>
-      <dt>A B L R</dt><dd>die GBA-Tasten</dd>
+      <dt>A B L R</dt><dd>the GBA buttons</dd>
       <dt>S E</dt><dd>Start, Select</dd>
-      <dt>^ V &lt; &gt;</dt><dd>Steuerkreuz hoch, runter, links, rechts</dd>
-      <dt>120</dt><dd>danach 120 Frames warten (60 = 1 s, zählt in Spiel-Frames, also auch bei Fast Forward richtig), höchstens 4095</dd>
-      <dt>?63</dt><dd>zufällig 0 bis 63 Frames warten, höchstens 255; gegen immer gleiche Pokémon (15, 31, 63, 127, 255 verteilen gleichmäßig)</dd>
-      <dt>*^ 30</dt><dd>Tasten 30 Frames halten statt kurz tippen</dd>
-      <dt># …</dt><dd>Kommentar</dd>
-      <dt>;</dt><dd>trennt Schritte in einer Zeile</dd>
+      <dt>^ V &lt; &gt;</dt><dd>D-pad up, down, left, right</dd>
+      <dt>120</dt><dd>then wait 120 frames (60 = 1 s; counts game frames, so it also fits in fast forward), at most 4095</dd>
+      <dt>?63</dt><dd>wait a random 0 to 63 frames, at most 255; avoids getting the same Pokémon every time (15, 31, 63, 127 and 255 spread evenly)</dd>
+      <dt>*^ 30</dt><dd>hold the buttons for 30 frames instead of a short tap</dd>
+      <dt># …</dt><dd>comment</dd>
+      <dt>;</dt><dd>separates steps on one line</dd>
     </dl>
-    <p class="t">Getippt wird 4 Frames lang. Die Datei gehört nach <code>/Assets/gba/florianalber.GBAPlus/macro.bin</code>; eine andere Datei wählst du im Core-Menü der Pocket.</p>
+    <p class="t">A tap lasts 4 frames. The file goes to <code>/Assets/gba/florianalber.GBAPlus/macro.bin</code>; you can pick another file in the core menu of the Pocket.</p>
   </section>
 </main>
 <script src="macro.js"></script>
 <script>
 {
   const PRESETS = {
-    kyogre: `# Pokémon Saphir, Kyogre: Soft Reset bis zum Kampf
-ABSE 240   # Soft Reset (A+B+Start+Select), Intro abwarten
-A 150      # Intro überspringen bis zum Titelbild
-A 120      # Titelbild -> Weiter-Menü
-A 300      # Spielstand laden
-?63        # Zufallspause, damit nicht jedes Mal dasselbe kommt
-^ 60       # zu Kyogre drehen / ansprechen
-A 120      # Kyogres Schrei
-A          # Kampf beginnt`,
-    sr: `# Soft Reset und Spielstand laden
+    kyogre: `# Pokémon Sapphire, Kyogre: soft reset up to the battle
+ABSE 240   # soft reset (A+B+Start+Select), wait for the intro
+A 150      # skip the intro to the title screen
+A 120      # title screen -> Continue menu
+A 300      # load the save
+?63        # random wait, so the result is not the same every time
+^ 60       # face / talk to Kyogre
+A 120      # Kyogre's cry
+A          # start the battle`,
+    sr: `# Soft reset and load the save
 ABSE 240
 A 150
 A 120
@@ -112,11 +112,11 @@ A`
   let current = { steps: [], errors: [] };
 
   function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
-  function secs(f) { return f >= 600 ? (f / 3600).toFixed(1).replace(".", ",") + " min" : (f / 60).toFixed(1).replace(".", ",") + " s"; }
+  function secs(f) { return f >= 600 ? (f / 3600).toFixed(1) + " min" : (f / 60).toFixed(1) + " s"; }
 
   function render() {
     current = macroToWords(src.value);
-    $("err").innerHTML = current.errors.map((e) => `<li>${esc(e.replace(/^line/, "Zeile"))}</li>`).join("");
+    $("err").innerHTML = current.errors.map((e) => `<li>${esc(e.replace(/^line/, "Line"))}</li>`).join("");
     $("dl").disabled = current.errors.length > 0 || current.steps.length === 0;
     const total = macroFrames(current.steps);
     $("dur").textContent = secs(total);
@@ -127,8 +127,8 @@ A`
       const keys = NAMES.filter((_, i) => btn & (1 << i));
       const press = btn ? (hold ? Math.max(num, 1) : 4) : 0;
       const gap = btn ? (hold ? 1 : num + 1) : num;
-      const label = keys.length ? keys.map((k) => `<span class="k">${k}</span>`).join("") : `<span class="k w">Pause</span>`;
-      const text = (btn ? (hold ? `${press} Frames halten` : "tippen") + ", " : "") + (rnd ? `bis ${num} Frames Zufall` : `${gap} Frames ${btn ? "Pause" : "warten"}`);
+      const label = keys.length ? keys.map((k) => `<span class="k">${k}</span>`).join("") : `<span class="k w">Wait</span>`;
+      const text = (btn ? (hold ? `${press} frames held` : "tap") + ", " : "") + (rnd ? `random, up to ${num} frames` : `${btn ? "then wait" : "wait"} ${gap} frames`);
       return `<li><div class="keys">${label}</div><div><div class="bar" style="width:${Math.max(4, (press + gap) / max * 100)}%"><i class="p" style="flex:${press}"></i><i class="g" style="flex:${gap}"></i></div><div class="t">${text}</div></div></li>`;
     }).join("");
     try { localStorage.setItem("gbaplus-macro", src.value); } catch (e) {}
@@ -166,9 +166,9 @@ A`
     if (downloads) {
       try {
         await downloads.save({ filename: "macro.zip", data: zipOne("macro.bin", bytes) });
-        $("msg").textContent = "macro.zip gespeichert. Entpacken und macro.bin auf die SD-Karte kopieren.";
+        $("msg").textContent = "macro.zip saved. Unpack it and copy macro.bin to the SD card.";
       } catch (e) {
-        $("msg").textContent = e && e.code === "declined" ? "Nicht gespeichert." : "Speichern ging hier nicht. Öffne die Seite im Browser am Computer.";
+        $("msg").textContent = e && e.code === "declined" ? "Not saved." : "Saving did not work here. Open the page in a browser on a computer.";
       }
       return;
     }
@@ -176,7 +176,7 @@ A`
     a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
     a.download = "macro.bin";
     document.body.appendChild(a); a.click(); a.remove();
-    $("msg").textContent = "macro.bin auf die SD-Karte kopieren.";
+    $("msg").textContent = "Copy macro.bin to the SD card.";
   });
 
   $("preset").addEventListener("change", (e) => { if (e.target.value) { src.value = PRESETS[e.target.value]; e.target.value = ""; render(); } });
