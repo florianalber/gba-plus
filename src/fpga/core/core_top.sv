@@ -1840,15 +1840,15 @@ end
 // ---- Interact menu config registers (clk_74a domain) ----
 // The menu is kept short on purpose. Fixed instead of selectable: fast-forward
 // rendering waits for complete lines ("Stable"), rewind is always on with a
-// snapshot every 0.25 s (15 s back), there is no button turbo, and color
-// correction has one curve (GBA 2.2).
+// snapshot every 0.25 s (15 s back) and there is no button turbo. Color
+// correction was removed for the macro player; the Pocket's GBA display
+// modes correct the colors instead.
 reg ff_toggle = 0;          // 0 = Hold, 1 = Toggle
 reg force_rtc = 0;          // 0 = Off, 1 = Force enable RTC/GPIO
 // Every list in interact.json numbers its options 0, 1, 2 in menu order, so
 // an option's value equals its position and it does not matter which of the
 // two the Pocket takes "defaultval" (or a stored setting) to be.
 reg [1:0] ff_speed = 2'd1;  // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
-reg color_on = 1'b0;        // 0 = Off, 1 = GBA 2.2
 reg cart_protect = 0;       // 1 = never write to the cartridge's save chip
 
 
@@ -1863,14 +1863,13 @@ always @(posedge clk_74a) begin
         casex (bridge_addr)
         32'hF0000000: reset_counter <= 14'd8000;  // ~108 us at 74.25 MHz
         // Values a Pocket may still hold from the longer v0.2.0 lists fall
-        // back to a remaining option: Mode "Disabled" (2) -> Hold, any former
-        // color curve -> On. Fast Forward Speed has a new interact id, so its
+        // back to a remaining option: Mode "Disabled" (2) -> Hold. Fast
+        // Forward Speed has a new interact id, so its
         // stored value is dropped and the default (2x) applies.
         32'h80: ff_toggle      <= (bridge_wr_data[1:0] == 2'd1);
         32'h84: force_rtc      <= bridge_wr_data[0];
         32'h9C: cart_protect   <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
-        32'h98: color_on       <= (bridge_wr_data[2:0] != 3'd0);
         endcase
     end
 end
@@ -1884,11 +1883,6 @@ synch_3 cart_protect_sync(cart_protect, cart_protect_s, clk_sys);
 
 wire [1:0] ff_speed_s;
 synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
-
-// Color correction runs in the video clock domain (see video_adapter.sv)
-wire color_on_vid;
-synch_3 color_on_vid_sync(color_on, color_on_vid, clk_vid);
-wire [2:0] color_mode_vid = {2'b00, color_on_vid};   // 0 = Off, 1 = GBA 2.2
 
 // ============================================================
 // Section 4: Video Output — framebuffer + raster scan
@@ -1914,7 +1908,6 @@ video_adapter video_out (
     .pixel_data ( pixel_out_data ),
     .pixel_we   ( pixel_out_we ),
     .lock_enable( video_lock_en ),
-    .shade_mode ( color_mode_vid ),
 
     .ind_state       ( ind_state ),
     .load_on         ( cart_load_on ),
@@ -1981,20 +1974,49 @@ synch_3 #(.WIDTH(32)) cont1_sync (
 // X button (bit 6) — Rewind, not a GBA button. Always on, a snapshot every
 // 0.25 s (rate 3), 15 s back.
 wire [1:0] rewind_rate_eff = 2'd3;
-wire rewind_button = cont1_key_s[6];
 wire rewind_active;          // stepping back: pad ignored, audio muted
-wire pad_on = ~rewind_active;
 
-wire key_a      = cont1_key_s[4] & pad_on;
-wire key_b      = cont1_key_s[5] & pad_on;
-wire key_select = cont1_key_s[14] & pad_on;
-wire key_start  = cont1_key_s[15] & pad_on;
-wire key_up     = cont1_key_s[0] & pad_on;
-wire key_down   = cont1_key_s[1] & pad_on;
-wire key_left   = cont1_key_s[2] & pad_on;
-wire key_right  = cont1_key_s[3] & pad_on;
-wire key_r      = cont1_key_s[9] & pad_on;
-wire key_l      = cont1_key_s[8] & pad_on;
+`ifndef NO_MACRO_PLAYER
+// Macro player (prototype): Select + X starts or stops the button sequence
+// from the data slot "Macro" (macro_player.sv). With Select held, X is not
+// rewind. While the macro runs it owns the GBA buttons.
+wire       gba_vblank;
+wire       macro_active;
+wire [9:0] macro_keys;
+wire rewind_button = cont1_key_s[6] & ~cont1_key_s[14];
+
+macro_player macro (
+    .clk_74a              ( clk_74a ),
+    .bridge_wr            ( bridge_wr ),
+    .bridge_endian_little ( bridge_endian_little ),
+    .bridge_addr          ( bridge_addr ),
+    .bridge_wr_data       ( bridge_wr_data ),
+    .clk_sys              ( clk_sys ),
+    .reset                ( reset_gba ),
+    .frame                ( gba_vblank ),
+    .trigger              ( cont1_key_s[6] & cont1_key_s[14] ),
+    .abort                ( rewind_active ),
+    .active               ( macro_active ),
+    .keys                 ( macro_keys )
+);
+wire pad_on = ~rewind_active & ~macro_active;
+`else
+wire       gba_vblank;
+wire [9:0] macro_keys = 10'd0;
+wire rewind_button = cont1_key_s[6];
+wire pad_on = ~rewind_active;
+`endif
+
+wire key_a      = (cont1_key_s[4]  & pad_on) | macro_keys[0];
+wire key_b      = (cont1_key_s[5]  & pad_on) | macro_keys[1];
+wire key_select = (cont1_key_s[14] & pad_on) | macro_keys[2];
+wire key_start  = (cont1_key_s[15] & pad_on) | macro_keys[3];
+wire key_right  = (cont1_key_s[3]  & pad_on) | macro_keys[4];
+wire key_left   = (cont1_key_s[2]  & pad_on) | macro_keys[5];
+wire key_up     = (cont1_key_s[0]  & pad_on) | macro_keys[6];
+wire key_down   = (cont1_key_s[1]  & pad_on) | macro_keys[7];
+wire key_r      = (cont1_key_s[9]  & pad_on) | macro_keys[8];
+wire key_l      = (cont1_key_s[8]  & pad_on) | macro_keys[9];
 
 // Y button (bit 7) — Fast Forward, not a GBA button
 // Hold mode: active while button pressed
@@ -2255,6 +2277,7 @@ gba_top #(
     .save_flash          (),
     .save_bus_idle       ( gba_save_bus_idle ),
     .load_done           ( ss_load_done ),
+    .vblank_out          ( gba_vblank ),
     .savestate_busy      ( ss_busy ),
     .sleep_external      ( (ss_loading & ~rw_owner) | save_unload_pause | rw_pause | reset_drain_pause ),
     // Input

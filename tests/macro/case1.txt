@@ -1,0 +1,7 @@
+# test macro
+Abse 10
+5
+a+b 2 # two
+*^ 6
+?3
+<>;V
