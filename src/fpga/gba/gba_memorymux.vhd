@@ -107,6 +107,7 @@ entity gba_memorymux is
       PALETTE_OAM_we       : out    std_logic_vector(3 downto 0);
       
       specialmodule        : in     std_logic;
+      rtc_detected         : in     std_logic := '0';  -- game sent an RTC command: GPIO reads enabled like specialmodule
       GPIO_readable        : in     std_logic;
       GPIO_readEna         : out    std_logic;
       GPIO_done            : in     std_logic;
@@ -598,7 +599,7 @@ begin
                               cart_gpio   <= '1';
                               cart_addr   <= adr_save(24 downto 1);
                               state       <= CART_WAIT;
-                           elsif (cart_live = '0' and specialmodule = '1' and GPIO_readable = '1' and unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C8#) then
+                           elsif (cart_live = '0' and (specialmodule = '1' or rtc_detected = '1') and GPIO_readable = '1' and unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C8#) then
                               state             <= READ_GPIO;
                               mem_bus_done <= '0';
                               cache_read_enable <= '0';
@@ -705,7 +706,11 @@ begin
                                     cart_gpio_rd <= Dout_save(0);
                                  end if;
                               end if;
-                           elsif (specialmodule = '1') then
+                           else
+                              -- Writes always reach the RTC model so that a
+                              -- game outside the quirk list (ROM hacks) can be
+                              -- detected by its first RTC command. Reads stay
+                              -- ROM until then.
                               if (unsigned(adr_save) >= 16#80000C4# and unsigned(adr_save) <= 16#80000C8#) then
                                  GPIO_writeEna <= '1';
                                  GPIO_addr     <= std_logic_vector(to_unsigned(to_integer(unsigned(adr_save(3 downto 1))) - 4 / 2, 2));

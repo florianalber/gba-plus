@@ -40,7 +40,7 @@ Compared with K3V GBA v0.1.5:
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
 | Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory behind a loading screen with the game's title, saves and cartridge hardware are used live. |
 | Macros | Select + X plays a button sequence from `macro.bin`, for example a soft reset up to a shiny encounter. Written as text on the converter page `tools/macro/index.html`. |
-| Force RTC (ROM Hacks) | K3V's RTC override, renamed so it is clear what it is for. |
+| Automatic RTC detection | ROM hacks with a real-time clock are recognized by their first clock command, so there is no RTC override setting to forget. |
 
 ## What was removed
 
@@ -76,7 +76,6 @@ folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 | --- | --- |
 | Fast Forward Mode | Hold, Toggle |
 | Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
-| Force RTC (ROM Hacks) | Off, On |
 | Protect Cartridge Save | Off, On |
 
 Notes:
@@ -91,9 +90,9 @@ Notes:
   120 frames). Convert it on `tools/macro/index.html` and copy `macro.bin` to
   `/Assets/gba/florianalber.GBAPlus/`. Waits count game frames, so a macro
   keeps its timing in fast forward. Rewind or a reset stops it.
-- **Force RTC (ROM Hacks)** is only for games that use a real-time clock but
-  are not recognized automatically. It stays on across games, so turn it off
-  again for games that do not need it.
+- The real-time clock needs no setting. Games from the built-in list start
+  with it; any other game (for example a ROM hack) gets it as soon as it talks
+  to the clock.
 
 ## Saves and RTC
 

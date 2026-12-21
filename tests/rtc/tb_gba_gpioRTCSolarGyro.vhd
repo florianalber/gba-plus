@@ -36,6 +36,7 @@ architecture test of tb_gba_gpioRTCSolarGyro is
    signal RTC_timestampOut   : std_logic_vector(31 downto 0);
    signal RTC_savedtimeOut   : std_logic_vector(41 downto 0);
    signal RTC_inuse          : std_logic;
+   signal RTC_title_reset    : std_logic := '0';
    signal RTC_initDone       : std_logic;
 
    signal savestate_bus : proc_bus_gb_type :=
@@ -112,6 +113,7 @@ begin
       RTC_saveLoaded     => RTC_saveLoaded,
       RTC_timestampOut   => RTC_timestampOut,
       RTC_savedtimeOut   => RTC_savedtimeOut,
+      RTC_title_reset    => RTC_title_reset,
       RTC_inuse          => RTC_inuse,
       RTC_initDone       => RTC_initDone,
       dummy              => '0'
@@ -265,6 +267,8 @@ begin
       variable internal_hour  : natural;
       variable second_value   : natural;
       variable initialized    : boolean := false;
+      variable read_value     : std_logic_vector(3 downto 0);
+      variable last_hms       : byte_array_t(0 to 2);
    begin
       -- Establish deterministic GPIO FSM/savestate state first.
       reset <= '1';
@@ -285,6 +289,16 @@ begin
       end loop;
       assert initialized
          report "integrated RTC initialization did not finish"
+         severity failure;
+
+      -- Automatic RTC detection: host time alone does not mark the game as
+      -- an RTC game; its first complete command does.
+      assert RTC_inuse = '0'
+         report "RTC detected before the game sent a command"
+         severity failure;
+      set_control(x"40");
+      assert RTC_inuse = '1'
+         report "complete RTC command did not mark the game as an RTC game"
          severity failure;
 
       -- 12-hour mode.  A full write uses 00 PM, which must become internal
@@ -364,6 +378,64 @@ begin
                    integer'image(hour_value)
             severity failure;
       end loop;
+
+      -- A command cut short by CS going low is dropped: the following read
+      -- must decode its own command from the first bit.
+      read_transaction(x"67", last_hms);
+      set_direction(x"7");
+      drive_pins(x"1");
+      drive_pins(x"5");
+      pulse_serial_bit('0');
+      pulse_serial_bit('1');
+      pulse_serial_bit('1');
+      end_transaction;
+      read_transaction(x"67", hms_read);
+      assert hms_read(0) = last_hms(0) and hms_read(1) = last_hms(1)
+         report "partial command was not discarded when CS went low"
+         severity failure;
+
+      -- A new title forgets the detection; Memories and game resets do not.
+      reset <= '1';
+      clock_edge;
+      reset <= '0';
+      gpio_write("10", x"1");
+      assert RTC_inuse = '1'
+         report "RTC detection was lost on a game reset"
+         severity failure;
+      RTC_title_reset <= '1';
+      clock_edge;
+      RTC_title_reset <= '0';
+      clock_edge;
+      assert RTC_inuse = '0'
+         report "RTC detection survived a new title"
+         severity failure;
+
+      -- Start condition with GPIO3 (rumble/other hardware) driven high: only
+      -- the three RTC lines count.
+      set_direction(x"F");
+      drive_pins(x"9");
+      drive_pins(x"D");
+      expected_hour := x"67";
+      for bit_index in 7 downto 0 loop
+         pulse_serial_bit(expected_hour(bit_index));
+      end loop;
+      assert RTC_inuse = '1'
+         report "RTC command with GPIO3 high was not detected"
+         severity failure;
+      set_direction(x"5");
+      for byte_index in 0 to 2 loop
+         hms_read(byte_index) := (others => '0');
+         for bit_index in 0 to 7 loop
+            drive_pins(x"4");
+            drive_pins(x"5");
+            gpio_read("00", read_value);
+            hms_read(byte_index)(bit_index) := read_value(1);
+         end loop;
+      end loop;
+      end_transaction;
+      assert hms_read(0) = last_hms(0) and hms_read(1) = last_hms(1)
+         report "read after a start with GPIO3 high returned wrong data"
+         severity failure;
 
       report "GPIO S-3511A protocol checks passed" severity note;
       finish;

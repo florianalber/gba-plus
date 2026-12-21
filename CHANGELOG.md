@@ -2,6 +2,19 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
+## Unreleased
+
+### Changed
+
+- **Automatic RTC detection.** The **Force RTC (ROM Hacks)** setting is gone.
+  The clock is visible to a game as soon as it sends its first clock command,
+  so ROM hacks that add a real-time clock work without a setting, and a
+  forgotten override can no longer confuse games that have no clock. Idea and
+  approach from the upstream core's v2.0.0.
+- The RTC ignores a command that the game breaks off by releasing chip
+  select, and accepts a start while the fourth cartridge pin is high, as the
+  real S-3511 does.
+
 ## v0.3.0
 
 ### Added

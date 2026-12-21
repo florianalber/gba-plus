@@ -30,7 +30,8 @@ entity gba_gpioRTCSolarGyro is
       RTC_saveLoaded       : in     std_logic;                     -- must be 0 when loading new game, should go and stay 1 when RTC was loaded and values are valid
       RTC_timestampOut     : out    std_logic_vector(31 downto 0); -- timestamp to be saved
       RTC_savedtimeOut     : out    std_logic_vector(41 downto 0); -- time structure to be saved
-      RTC_inuse            : out    std_logic := '0';              -- will indicate that RTC is in use and should be saved on next saving
+      RTC_title_reset      : in     std_logic := '0';              -- new title: forget RTC detection (not cleared by game reset or Memories)
+      RTC_inuse            : out    std_logic := '0';              -- the game sent a complete RTC command since the title was loaded
       RTC_initDone         : out    std_logic := '0';              -- offline catch-up committed; safe to release the GBA
    
       dummy                : in     std_logic := '0'
@@ -235,8 +236,10 @@ begin
       variable new_command : std_logic_vector(7 downto 0);
       variable final_data_byte : std_logic_vector(7 downto 0);
       variable captured_game_time : std_logic_vector(41 downto 0);
+      variable valid_command : boolean;
    begin
       if rising_edge(clk100) then
+         valid_command := false;
       
          -- overwritten later
          GPIO_done    <= '0';
@@ -280,13 +283,7 @@ begin
             rtc_game_time_registered <= (others => '0');
             rtc_game_timeonly_registered <= '0';
             
-            RTC_inuse <= RTC_saveLoaded;
-            
          elsif (gba_on = '1') then
-         
-            if (RTC_saveLoaded = '1') then
-               RTC_inuse <= '1';
-            end if;
       
             if (GPIO_readEna = '1') then
             
@@ -329,14 +326,26 @@ begin
                      -- RTC
                      --if (selected(2) = '1') then -- don't check for clock as Sennen Kazoku doesn't handle it "correct"
                      
-                        if (state = IDLE and retval = x"1" and GPIO_Dout = x"5") then
+                        -- Start: CS rises while SCK is high. Compare only the
+                        -- three RTC lines; some software raises CS before
+                        -- setting the direction register, and GPIO3 belongs
+                        -- to other cartridge hardware.
+                        if (state = IDLE and retval(2 downto 0) = "001" and GPIO_Dout(2 downto 0) = "101") then
                         
                            state   <= COMMANDSTATE;
                            bits    <= (others => '0');
                            command <= (others => '0');
-                           
-                           RTC_inuse <= '1';
                               
+                        elsif (state /= IDLE and GPIO_Dout(2) = '0') then
+                           -- CS released: the S-3511 drops a partial command
+                           -- or payload. Nothing is committed.
+                           state   <= IDLE;
+                           bits    <= (others => '0');
+                           retval  <= GPIO_Dout;
+                           saveRTC <= '0';
+                           saveRTC_timeonly <= '0';
+                           saveCTL <= '0';
+
                         elsif (retval(0) = '0' and GPIO_Dout(0) = '1') then -- bit transfer
 
                            retval <= GPIO_Dout;
@@ -354,6 +363,14 @@ begin
       
                                     bits <= (others => '0');
       
+                                    -- A complete command with all three RTC
+                                    -- lines driven by the game identifies an
+                                    -- RTC game, also when a ROM hack keeps a
+                                    -- game code that is not in the quirk list.
+                                    if new_command(7 downto 3) = "01100" and selected(2 downto 0) = "111" then
+                                       valid_command := true;
+                                    end if;
+
                                     case (new_command) is
 
                                        when x"60" | x"61" => -- reset (R/W bit is ignored)
@@ -482,6 +499,14 @@ begin
             end if;
             
          end if; 
+
+         -- Detection survives game resets, Memories and rewind; only a new
+         -- title clears it.
+         if (RTC_title_reset = '1') then
+            RTC_inuse <= '0';
+         elsif valid_command then
+            RTC_inuse <= '1';
+         end if;
          
       end if;
    end process;
