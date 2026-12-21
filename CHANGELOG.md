@@ -2,7 +2,18 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
-## Unreleased
+## v0.4.0
+
+### Added
+
+- **Macros.** Select + X plays a button sequence from the file `macro.bin`,
+  for example a soft reset up to a shiny encounter; Select + X again, rewind
+  or a reset stops it. You write the sequence as text, one step per line, and
+  the converter page `tools/macro/index.html` turns it into `macro.bin`. To
+  use the page, download the source code of this release and open the file in
+  a browser. `macro.bin` goes into `/Assets/gba/florianalber.GBAPlus/`. Waits
+  count game frames, so a macro keeps its timing in fast forward, and a step
+  can wait a random time.
 
 ### Changed
 
@@ -14,6 +25,11 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 - The RTC ignores a command that the game breaks off by releasing chip
   select, and accepts a start while the fourth cartridge pin is high, as the
   real S-3511 does.
+
+### Removed
+
+- **Color Correction.** It made room for macros. The Pocket's "Original GBA
+  LCD" display modes correct the colors.
 
 ## v0.3.0
 
