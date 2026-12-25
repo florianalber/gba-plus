@@ -22,6 +22,7 @@ entity cache is
       read_addr         : in  std_logic_vector(SIZEBASEBITS-1 downto 0);
       read_data         : out std_logic_vector(BITWIDTH-1 downto 0) := (others => '0');
       read_done         : out std_logic := '0';
+      busy              : out std_logic;  -- being cleared after gb_on: a request now would be lost
       read_full         : out std_logic_vector((BITWIDTH * 2)-1 downto 0) := (others => '0');
       
       mem_read_ena      : out   std_logic := '0';
@@ -200,6 +201,7 @@ begin
    end process;
    
    read_done  <= read_done_buffer; 
+   busy       <= '1' when state = CLEARCACHE else '0';
    
 end architecture;
 

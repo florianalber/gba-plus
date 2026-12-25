@@ -20,7 +20,7 @@ package pReg_gba_serial is
    constant SIOMLT_SEND : regmap_type := (16#12A#,  15,      0,        1,        0,   readwrite); -- SIO Data (Local of MultiPlayer; shared below)     2    R/W 
    constant SIODATA8    : regmap_type := (16#12A#,  15,      0,        1,        0,   readwrite); -- SIO Data (Normal-8bit and UART Mode)              2    R/W 
  --constant -           : regmap_type := (16#12C#,  15,      0,        1,        0,   readwrite); -- Not used                                               -   
-   constant RCNT        : regmap_type := (16#134#,  15,      0,        1,        0,   readwrite); -- SIO Mode Select/General Purpose Data              2    R/W 
+   constant RCNT        : regmap_type := (16#134#,  15,      0,        1, 16#8000#,   readwrite); -- SIO Mode Select/General Purpose Data (8000h: as the BIOS leaves it)  2    R/W 
    constant IR          : regmap_type := (16#136#,  15,      0,        1,        0,   readwrite); -- Ancient - Infrared Register (Prototypes only)     -    -   
  --constant -           : regmap_type := (16#138#,  15,      0,        1,        0,   readwrite); -- Not used                                               -   
    constant JOYCNT      : regmap_type := (16#140#,  15,      0,        1,        0,   readwrite); -- SIO JOY Bus Control                               2    R/W 

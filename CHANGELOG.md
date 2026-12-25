@@ -2,6 +2,23 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
+## Unreleased
+
+### Fixed
+
+- **Black screen when starting a ROM.** Since v0.3.0 the game starts without
+  the BIOS intro, so its first ROM read came while the ROM cache was still
+  clearing itself. The read was lost and the core waited for it forever. The
+  start sequence now runs when the core is switched on, and the CPU is released
+  only after it is through. ([#34](https://github.com/florianalber/gba-plus/issues/34))
+- While the core hung like this it could not hand out the save, so quitting
+  could leave a zero-filled `.sav` and `.rtc` file.
+- RAM is cleared before a game starts and after **Reset Core**, and the serial
+  mode register has the value the BIOS leaves, as on real hardware.
+- With a cartridge, games marked as having no save RAM (Classic NES Series,
+  some Dragon Ball Z titles) read an open bus there instead of the value they
+  just wrote.
+
 ## v0.4.0
 
 ### Added

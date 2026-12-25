@@ -257,6 +257,7 @@ architecture arch of gba_top is
    signal rtc_detected         : std_logic;
    
    signal gbaon                : std_logic := '0';
+   signal boot_done            : std_logic;
    signal gpu_out_active       : std_logic;
    
    signal Linetimerdebug : unsigned(8 downto 0);
@@ -482,6 +483,7 @@ begin
       reset                 => reset,
   
       load_done             => load_done,
+      boot_done             => boot_done,
                         
       increaseSSHeaderCount => increaseSSHeaderCount,
       save                  => savestate_savestate,
@@ -882,7 +884,7 @@ begin
    port map
    (
       clk100           => clk100, 
-      gb_on            => gbaon,
+      gb_on            => boot_done, -- no fetch while the boot sequence uses the bus
       reset            => reset,
       
       savestate_bus    => savestate_bus,
