@@ -21,6 +21,7 @@ entity gba_savestates is
       reset                  : out    std_logic := '0';
 
       load_done              : out    std_logic := '0';
+      boot_done              : out    std_logic := '0'; -- the CPU may run: gb_on is high and the boot sequence is through
       
       increaseSSHeaderCount  : in     std_logic;  
       save                   : in     std_logic;  
@@ -34,7 +35,7 @@ entity gba_savestates is
       internal_bus_out       : inout  proc_bus_gb_type := ((others => 'Z'), (others => 'Z'), (others => 'Z'), 'Z', 'Z', 'Z', "ZZ", "ZZZZ", 'Z');
       loading_savestate      : out    std_logic := '0';
       saving_savestate       : out    std_logic := '0';
-      sleep_savestate        : out    std_logic := '0';
+      sleep_savestate        : out    std_logic := '1';
       bus_ena_in             : in     std_logic;
       
       gb_bus                 : inout  proc_bus_gb_type := ((others => 'Z'), (others => 'Z'), (others => 'Z'), 'Z', 'Z', 'Z', "ZZ", "ZZZZ", 'Z');
@@ -87,7 +88,7 @@ architecture arch of gba_savestates is
       --(x"E000000", 131072)
    );
    
-   constant REGDEFAULTCOUNT : integer := 7;
+   constant REGDEFAULTCOUNT : integer := 8;
    signal regdefault_counter : integer range 0 to REGDEFAULTCOUNT;
    type t_regdefaulttype is record
       addr  : std_logic_vector(9 downto 0);
@@ -102,6 +103,7 @@ architecture arch of gba_savestates is
       ("00" & x"30", x"00000100"),
       ("00" & x"34", x"01000000"),
       ("00" & x"88", x"00000200"),
+      ("01" & x"34", x"00008000"), -- RCNT: general purpose mode, as the BIOS leaves it
       ("11" & x"00", x"00000001")  -- POSTFLG: set, as the BIOS leaves it (boot skips the BIOS)
    );
 
@@ -109,6 +111,14 @@ architecture arch of gba_savestates is
    -- the state the BIOS hands over (system mode, interrupts unmasked, stack pointers set),
    -- as mGBA's "skip BIOS" does. The values are written into the CPU's savestate registers,
    -- which the CPU takes over on the reset pulse. A savestate load is not affected.
+   --
+   -- The sequence runs when gb_on rises, not at power-up: the first clocks after the
+   -- FPGA is configured come from a PLL that has not locked yet, and register writes
+   -- made then can be lost. The CPU stays off until the sequence is through: the ROM
+   -- cache clears itself for 1024 clocks after gb_on and must not be asked before.
+   -- The BIOS also clears the RAM; the large WRam is in SDRAM
+   -- and holds random data after power-up, so all RAM is cleared here before the start.
+   signal booting         : std_logic := '0';
    constant BOOTREGCOUNT : integer := 6;
    signal bootreg_counter : integer range 0 to BOOTREGCOUNT;
    signal bootreg_phase   : std_logic := '0';
@@ -133,6 +143,8 @@ architecture arch of gba_savestates is
       RESET_CLEAR,
       RESET_REGISTER,
       RESET_BOOTREGS,
+      BOOT_CLEAR_NEXT,
+      BOOT_CLEAR_WRITE,
       SAVE_WAITJUMP,
       SAVE_WAITSETTLE,
       SAVEINTERNALS_WAIT,
@@ -158,7 +170,7 @@ architecture arch of gba_savestates is
       LOADMEMORY_WRITEFIRST,
       LOADMEMORY_WRITE
    );
-   signal state : tstate := RESET_CLEAR;
+   signal state : tstate := IDLE;
    
    signal count    : integer range 0 to 131072 := 0;
    signal maxcount : integer range 0 to 131072;
@@ -230,7 +242,9 @@ begin
       registerram_DataOut(((i+1) * 8) - 1 downto (i * 8)) <= registerram_dout_single;
    end generate;
    
-   savestate_busy <= '0' when state = IDLE else '1';
+   -- The boot sequence is not reported: a Memory requested meanwhile stays pending
+   -- until its own load has raised busy.
+   savestate_busy <= '0' when state = IDLE or booting = '1' else '1';
 
    process (clk100)
    begin
@@ -266,16 +280,18 @@ begin
          
             when IDLE =>
                savetype_counter <= 0;
-               if (gb_on = '0' and gb_on_1 = '1') then
+               if (gb_on /= gb_on_1) then
+                  -- off: stop with a clean CPU; on: set up everything and start the game
                   state                <= RESET_CLEAR;
+                  booting              <= gb_on;
                elsif (gb_bus.ena = '1' and gb_bus.rnw = '0') then
                   registerram_DataIn   <= gb_bus.Din;
                   registerram_addr_w   <= to_integer(unsigned(gb_bus.adr(9 downto 2)));
                   registerram_we       <= gb_bus.bEna;
-               elsif (save = '1') then
+               elsif (save = '1' and gb_on = '1') then  -- a request while the core is off waits for the start
                   state                <= SAVE_WAITJUMP;
                   header_amount        <= header_amount + 1;
-               elsif (load = '1') then
+               elsif (load = '1' and gb_on = '1') then
                   state                <= LOAD_WAITSETTLE;
                   settle               <= 0;
                   sleep_savestate      <= '1';
@@ -315,9 +331,42 @@ begin
                      bootreg_phase        <= '0';
                      bootreg_counter      <= bootreg_counter + 1;
                   end if;
+               elsif (booting = '1') then
+                  state             <= LOAD_WAITSETTLE;
+                  settle            <= 0;
+                  loading_savestate <= '1';
                else
                   state <= IDLE;
                   reset <= '1';
+               end if;
+
+            when BOOT_CLEAR_NEXT =>
+               if (savetype_counter < SAVETYPESCOUNT) then
+                  state             <= BOOT_CLEAR_WRITE;
+                  count             <= 2;
+                  maxcount          <= savetypes(savetype_counter).count * 2; -- count steps by 2 per DWORD
+                  SAVE_BusAddr      <= savetypes(savetype_counter).addr;
+                  SAVE_BusWriteData <= (others => '0');
+                  SAVE_Bus_ena      <= '1';
+               else
+                  state             <= IDLE;
+                  reset             <= '1';
+                  booting           <= '0';
+                  boot_done         <= gb_on;
+                  loading_savestate <= '0';
+                  sleep_savestate   <= '0';
+               end if;
+
+            when BOOT_CLEAR_WRITE =>
+               if (SAVE_BusReadDone = '1') then
+                  SAVE_BusAddr <= std_logic_vector(unsigned(SAVE_BusAddr) + 4);
+                  if (count < maxcount) then
+                     count        <= count + 2;
+                     SAVE_Bus_ena <= '1';
+                  else
+                     savetype_counter <= savetype_counter + 1;
+                     state            <= BOOT_CLEAR_NEXT;
+                  end if;
                end if;
 
             -- #################
@@ -509,6 +558,9 @@ begin
                   settle <= 0;
                elsif (settle < SETTLECOUNT) then
                   settle <= settle + 1;
+               elsif (booting = '1') then
+                  state                <= BOOT_CLEAR_NEXT;
+                  SAVE_BusRnW          <= '0';
                else
                   state                <= LOAD_HEADERAMOUNTCHECK;
                   bus_out_Adr          <= std_logic_vector(to_unsigned(savestate_address, 26));
@@ -667,6 +719,12 @@ begin
          
          
          end case;
+
+         -- nothing runs until the boot sequence has released the CPU
+         if (gb_on = '0') then
+            sleep_savestate <= '1';
+            boot_done       <= '0';
+         end if;
          
       end if;
    end process;

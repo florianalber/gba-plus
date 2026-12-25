@@ -229,6 +229,7 @@ architecture arch of gba_memorymux is
    signal cache_read_addr    : std_logic_vector(22 downto 0);
    signal cache_read_data    : std_logic_vector(31 downto 0);
    signal cache_read_done    : std_logic;
+   signal cache_busy         : std_logic;
    signal cache_read_full    : std_logic_vector(63 downto 0);
    
    -- EEPROM
@@ -373,6 +374,7 @@ begin
       read_data         => cache_read_data,  
       read_done         => cache_read_done,  
       read_full         => cache_read_full,  
+      busy              => cache_busy,
                         
       mem_read_ena      => sdram_read_ena, 
       mem_read_done     => sdram_read_done,
@@ -632,7 +634,9 @@ begin
                            end if;
 
                         when x"E" | x"F" =>
-                           if (cart_live = '1') then
+                           -- a game marked as having no SRAM must read open bus here, not the
+                           -- value it just wrote, which is what an empty cartridge bus holds
+                           if (cart_live = '1' and SramFlashEnable = '1') then
                               cart_req   <= '1';
                               cart_rnw   <= '1';
                               cart_sram_i <= '1';
@@ -731,7 +735,10 @@ begin
                               state <= EEPROMWRITE;
                            end if;
                         when x"E" | x"F" =>
-                           if (cart_live = '1') then
+                           if (cart_live = '1' and SramFlashEnable = '0') then
+                              mem_bus_done <= '1';
+                              state        <= IDLE;
+                           elsif (cart_live = '1') then
                               cart_req   <= '1';
                               cart_rnw   <= '0';
                               cart_sram_i <= '1';
@@ -787,7 +794,7 @@ begin
                   else
                      mem_bus_din <= sdram_data_buf(63 downto 32);
                   end if;
-               else
+               elsif (cache_busy = '0') then
                   cache_read_enable <= '1';
                   if (memory_remap = '1') then
                      cache_read_addr <= "00000" & adr_save(19 downto 2);

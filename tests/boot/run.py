@@ -1,37 +1,73 @@
 #!/usr/bin/env python3
-"""Check that a reset hands the CPU the post-BIOS state (BIOS intro skipped)."""
+"""Check the start of a game: the BIOS is skipped, the CPU gets the state the BIOS
+would hand over, RAM is cleared, and nothing depends on the clocks before the start."""
 
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+FLAGS = ["--std=08", "-frelaxed"]
+
+# The picture drawer does not matter here and GHDL rejects some of its port ranges.
+DRAWER_STUB = """
+architecture arch of gba_gpu_drawer is
+begin
+   bitmapdrawmode <= '0'; vram_block_mode <= '0'; drawer_ready <= '1';
+   pixel_out_x <= 0; pixel_out_y <= 0; pixel_out_addr <= 0;
+   pixel_out_data <= (others => '0'); pixel_out_we <= '0';
+   VRAM_Lo_dataout <= (others => '0'); VRAM_Hi_dataout <= (others => '0');
+   OAMRAM_PROC_dataout <= (others => '0');
+   PALETTE_BG_dataout <= (others => '0'); PALETTE_OAM_dataout <= (others => '0');
+end architecture;
+"""
+
+
+def simulate(ghdl: str, work: str, top: str, stop: str) -> bool:
+    result = subprocess.run(
+        [ghdl, "-r", *FLAGS, top, "--ieee-asserts=disable", f"--stop-time={stop}"],
+        cwd=work, capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    print(output, end="")
+    return result.returncode == 0 and "PASS" in output
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ghdl", default=shutil.which("ghdl") or "ghdl")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[2]
-    gba = root / "src/fpga/gba"
-    flags = ["--std=08", "-frelaxed"]
+    here = Path(__file__).resolve().parent
+    gba = here.parents[1] / "src/fpga/gba"
     with tempfile.TemporaryDirectory() as work:
         def ghdl(*cmd: str) -> None:
-            subprocess.run([args.ghdl, *cmd], cwd=work, check=True)
+            subprocess.run([args.ghdl, *cmd], cwd=work, check=True, stderr=subprocess.DEVNULL
+                           if cmd[0] == "-m" else None)
 
-        ghdl("-a", *flags, "--work=MEM", str(gba / "SyncRamDual.vhd"))
-        ghdl("-a", *flags, str(gba / "proc_bus_gba.vhd"), str(gba / "reg_savestates.vhd"),
-             str(gba / "gba_savestates.vhd"), str(root / "tests/boot/tb_boot_skip.vhd"))
-        ghdl("-e", *flags, "tb_boot_skip")
-        result = subprocess.run([args.ghdl, "-r", *flags, "tb_boot_skip", "--stop-time=100us"],
-                                cwd=work, capture_output=True, text=True)
-        print(result.stdout + result.stderr, end="")
-        if result.returncode != 0 or "PASS" not in result.stdout + result.stderr:
-            print("boot skip test FAILED")
-            return 1
-    print("boot skip test passed")
+        drawer = (gba / "gba_gpu_drawer.vhd").read_text(encoding="utf-8")
+        stub = Path(work) / "drawer_stub.vhd"
+        stub.write_text(re.split(r"^architecture ", drawer, flags=re.M)[0] + DRAWER_STUB,
+                        encoding="utf-8")
+
+        memories = [f for f in gba.glob("Sync*.vhd") if f.name != "SyncRamDualByteEnable.vhd"]
+        core = [f for f in gba.glob("*.vhd")
+                if not f.name.startswith("Sync") and f.name != "gba_gpu_drawer.vhd"]
+        ghdl("-i", *FLAGS, "--work=MEM", *map(str, memories), str(here / "sim_ram_byteenable.vhd"))
+        ghdl("-i", *FLAGS, *map(str, core), str(stub),
+             str(here / "tb_boot_skip.vhd"), str(here / "tb_boot_core.vhd"))
+        for top, stop in (("tb_boot_skip", "50ms"), ("tb_boot_core", "200ms")):
+            try:
+                ghdl("-m", *FLAGS, top)
+            except subprocess.CalledProcessError:
+                subprocess.run([args.ghdl, "-m", *FLAGS, top], cwd=work)
+                return 1
+            if not simulate(args.ghdl, work, top, stop):
+                print(f"boot test FAILED ({top})")
+                return 1
+    print("boot tests passed")
     return 0
 
 
