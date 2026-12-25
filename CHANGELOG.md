@@ -2,7 +2,10 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
-## Unreleased
+## v0.4.1
+
+If a game stayed black with v0.3.0 or v0.4.0, check its save before you play
+on: a failed start could replace the save file with an empty one.
 
 ### Fixed
 
