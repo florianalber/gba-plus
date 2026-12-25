@@ -51,6 +51,9 @@ package pReg_savestates is
    constant REG_SAVESTATE_IRQ_disable     : regmap_type := ( 46,   10,     10,        1,        1,   readwrite);
    constant REG_SAVESTATE_FIQ_disable     : regmap_type := ( 46,   11,     11,        1,        1,   readwrite);
    
+   -- Game Pak the state was taken with. Older states have zeros here and are not checked.
+   constant REG_SAVESTATE_CARTID          : regmap_type := ( 46,   31,     17,        1,        0,   readwrite);
+   
    constant REG_SAVESTATE_IRP             : regmap_type := ( 47,   15,      0,        1,        0,   readwrite);
    constant REG_SAVESTATE_GPIOBITS        : regmap_type := ( 47,   21,     16,        1,        0,   readwrite);
    
@@ -59,7 +62,7 @@ package pReg_savestates is
    
    -- memory
    constant REG_SAVESTATE_EEPROM          : regmap_type := ( 48,   31,      0,        1,        0,   readwrite);
-   constant REG_SAVESTATE_FLASH           : regmap_type := ( 49,   31,      0,        1,        0,   readwrite);
+   constant REG_SAVESTATE_FLASH           : regmap_type := ( 49,   16,      0,        1,        0,   readwrite);
    
    constant REG_SAVESTATE_SOUNDON         : regmap_type := ( 49,   20,     17,        1,        0,   readwrite);
    

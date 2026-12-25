@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the start of a game: the BIOS is skipped, the CPU gets the state the BIOS
-would hand over, RAM is cleared, and nothing depends on the clocks before the start."""
+would hand over, RAM is cleared, and nothing depends on the clocks before the start.
+Also check that a Memory knows its Game Pak while sound plays."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 FLAGS = ["--std=08", "-frelaxed"]
@@ -57,16 +59,23 @@ def main() -> int:
                 if not f.name.startswith("Sync") and f.name != "gba_gpu_drawer.vhd"]
         ghdl("-i", *FLAGS, "--work=MEM", *map(str, memories), str(here / "sim_ram_byteenable.vhd"))
         ghdl("-i", *FLAGS, *map(str, core), str(stub),
-             str(here / "tb_boot_skip.vhd"), str(here / "tb_boot_core.vhd"))
-        for top, stop in (("tb_boot_skip", "50ms"), ("tb_boot_core", "200ms")):
+             str(here / "tb_boot_skip.vhd"), str(here / "tb_boot_core.vhd"),
+             str(here / "tb_cart_state.vhd"))
+        benches = {"tb_boot_skip": "50ms", "tb_boot_core": "200ms", "tb_cart_state": "200ms"}
+        for top in benches:
             try:
                 ghdl("-m", *FLAGS, top)
             except subprocess.CalledProcessError:
                 subprocess.run([args.ghdl, "-m", *FLAGS, top], cwd=work)
                 return 1
-            if not simulate(args.ghdl, work, top, stop):
+        # Each bench takes minutes on one CPU core, so they run side by side.
+        with ThreadPoolExecutor() as pool:
+            passed = list(pool.map(lambda bench: simulate(args.ghdl, work, *bench), benches.items()))
+        for top, ok in zip(benches, passed):
+            if not ok:
                 print(f"boot test FAILED ({top})")
-                return 1
+        if not all(passed):
+            return 1
     print("boot tests passed")
     return 0
 

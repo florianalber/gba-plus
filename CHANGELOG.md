@@ -2,6 +2,17 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
+## Unreleased
+
+### Fixed
+
+- **Cartridge saves blocked after loading a Memory or rewinding.** A Memory kept
+  the cartridge's id in the same bits as the state of the sound channels. If
+  sound played when it was taken, the core could take your own cartridge for
+  another one and block every write to its save until **Reset Core**. Memories
+  taken with an older version still load, but are not checked against the
+  cartridge.
+
 ## v0.4.1
 
 If a game stayed black with v0.3.0 or v0.4.0, check its save before you play

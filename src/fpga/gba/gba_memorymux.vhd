@@ -282,10 +282,12 @@ architecture arch of gba_memorymux is
    
    -- savestate
    signal SAVESTATE_EEPROM  : std_logic_vector(31 downto 0);
-   signal SAVESTATE_FLASH   : std_logic_vector(31 downto 0);
+   signal SAVESTATE_FLASH   : std_logic_vector(16 downto 0);
+   signal SAVESTATE_CARTID  : std_logic_vector(31 downto 17);
    
    signal SAVESTATE_EEPROM_BACK : std_logic_vector(31 downto 0);
-   signal SAVESTATE_FLASH_BACK  : std_logic_vector(31 downto 0);
+   signal SAVESTATE_FLASH_BACK  : std_logic_vector(16 downto 0);
+   signal SAVESTATE_CARTID_BACK : std_logic_vector(31 downto 17);
 
    -- mem_bus_done is a single-cycle handshake consumed throughout the CPU.
    -- Keep its source register in place so the state mux cannot be retimed
@@ -389,6 +391,7 @@ begin
    -- savestate
    iSAVESTATE_EEPROM : entity work.eProcReg_gba generic map (REG_SAVESTATE_EEPROM) port map (clk100, savestate_bus, SAVESTATE_EEPROM_BACK, SAVESTATE_EEPROM);
    iSAVESTATE_FLASH  : entity work.eProcReg_gba generic map (REG_SAVESTATE_FLASH ) port map (clk100, savestate_bus, SAVESTATE_FLASH_BACK , SAVESTATE_FLASH );
+   iSAVESTATE_CARTID : entity work.eProcReg_gba generic map (REG_SAVESTATE_CARTID) port map (clk100, savestate_bus, SAVESTATE_CARTID_BACK, SAVESTATE_CARTID);
    
    SAVESTATE_EEPROM_BACK(7 downto 0)   <= eepromBuffer; 
    SAVESTATE_EEPROM_BACK(15 downto 8)  <= std_logic_vector(eepromBits);   
@@ -403,8 +406,8 @@ begin
    SAVESTATE_FLASH_BACK(12 downto 9)  <= std_logic_vector(to_unsigned(tFLASHSTATE'POS(flashState), 4));
    SAVESTATE_FLASH_BACK(16 downto 13) <= std_logic_vector(to_unsigned(tFLASHSTATE'POS(flashReadState), 4));
    -- Which Game Pak the state was taken with (bit 17 = taken in cartridge mode)
-   SAVESTATE_FLASH_BACK(17)           <= cart_live;
-   SAVESTATE_FLASH_BACK(31 downto 18) <= cart_id when cart_live = '1' else (others => '0');
+   SAVESTATE_CARTID_BACK(17)           <= cart_live;
+   SAVESTATE_CARTID_BACK(31 downto 18) <= cart_id when cart_live = '1' else (others => '0');
    
    debug_mem(7 downto 0)  <= std_logic_vector(to_unsigned(tState'POS(state), 8));
    debug_mem(31 downto 8) <= (others => '0');
@@ -433,7 +436,7 @@ begin
 
             -- A state from another Game Pak than the one in the slot: the core
             -- blocks every write to the cartridge until the next plain reset.
-            if (cart_live = '1' and SAVESTATE_FLASH(17) = '1' and SAVESTATE_FLASH(31 downto 18) /= cart_id) then
+            if (cart_live = '1' and SAVESTATE_CARTID(17) = '1' and SAVESTATE_CARTID(31 downto 18) /= cart_id) then
                cart_mismatch <= '1';
             else
                cart_mismatch <= '0';
