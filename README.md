@@ -79,12 +79,16 @@ folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 | --- | --- |
 | Fast Forward Mode | Hold, Toggle |
 | Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
+| Picture Brightness | 100%, 50%, 25%, 10%, 5% |
 | Protect Cartridge Save | Off, On |
 
 Notes:
 
 - The menu is short on purpose. Rewind is always on, and there is no button
   turbo.
+- Picture Brightness makes the game darker than the Pocket's lowest backlight
+  step. It scales the colors, so black stays as bright as the backlight makes
+  it, dark scenes lose contrast and the battery lasts no longer.
 - Slow motion is silent, like fast forward.
 - Rewind keeps its history in memory only. It is gone after you quit the game.
 - There is no color correction in the core any more (it made room for

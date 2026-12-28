@@ -46,6 +46,8 @@ module video_adapter (
     input  wire [7:0]  load_progress, // copy progress, 0..255
     input  wire [95:0] load_title,    // header 0xA0..0xAB, first character in the top byte
 
+    input  wire [2:0]  brightness,    // clk_vid domain: menu "Picture Brightness" (picture_dim.sv)
+
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
     output reg         video_de,
@@ -260,6 +262,17 @@ module video_adapter (
     wire [23:0] rgb_dim    = {2'b0, rgb_shaded[23:18], 2'b0, rgb_shaded[15:10], 2'b0, rgb_shaded[7:2]}
                            + {3'b0, rgb_shaded[23:19], 3'b0, rgb_shaded[15:11], 3'b0, rgb_shaded[7:3]};
 
+    // === Picture Brightness (picture_dim.sv) ===
+    // Last step, so it also covers the icon and the loading screen.
+    wire [23:0] rgb_full = !active_d1 ? 24'd0 : ovl_px ? ovl_rgb : ovl_dim ? rgb_dim : rgb_shaded;
+    wire [23:0] rgb_out;
+    picture_dim dim (
+        .level   ( brightness ),
+        .de      ( active_d1 ),
+        .rgb_in  ( rgb_full ),
+        .rgb_out ( rgb_out )
+    );
+
     // Stage 2: output registers with sync edge detection
     always @(posedge clk_vid) begin
         if (reset) begin
@@ -269,7 +282,7 @@ module video_adapter (
             video_vs   <= 1'b0;
             video_skip <= 1'b0;
         end else begin
-            video_rgb  <= !active_d1 ? 24'd0 : ovl_px ? ovl_rgb : ovl_dim ? rgb_dim : rgb_shaded;
+            video_rgb  <= rgb_out;
             video_de   <= active_d1;
             video_hs   <= hs_pipe[SHADE_LAT] & ~hs_pipe[SHADE_LAT+1];
             video_vs   <= vs_pipe[SHADE_LAT] & ~vs_pipe[SHADE_LAT+1];

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the raster phase-lock regression for the video path."""
+"""Run the raster phase-lock and picture brightness regressions for the video path."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from pathlib import Path
 TEST_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TEST_DIR.parents[1]
 TOP = "tb_video_adapter_lock"
+ADAPTER_SOURCES = ["src/fpga/core/screen_overlay.sv", "src/fpga/core/screen_overlay_rom.sv",
+                   "src/fpga/core/picture_dim.sv"]
 
 
 def resolve_tool(explicit: str | None, name: str) -> str:
@@ -45,8 +47,13 @@ def main() -> int:
             for p in params:
                 cmd += ["-P", f"{TOP}.{p}"]
             cmd += [str(TEST_DIR / f"{TOP}.sv"), "src/fpga/core/video_adapter.sv",
-                    "src/fpga/core/screen_overlay.sv", "src/fpga/core/screen_overlay_rom.sv"]
+                    *ADAPTER_SOURCES]
             run(cmd)
+            run([vvp, "-n", out, "-none"])
+        for top, sources in (("tb_picture_dim", ["src/fpga/core/picture_dim.sv"]),
+                             ("tb_video_adapter_dim", ["src/fpga/core/video_adapter.sv", *ADAPTER_SOURCES])):
+            out = str(Path(tmp) / f"{top}.vvp")
+            run([iverilog, "-g2012", "-o", out, str(TEST_DIR / f"{top}.sv"), *sources])
             run([vvp, "-n", out, "-none"])
 
     return 0
