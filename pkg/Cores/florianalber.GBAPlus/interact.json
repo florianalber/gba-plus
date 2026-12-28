@@ -55,6 +55,38 @@
         ]
       },
       {
+        "name": "Picture Brightness",
+        "id": 33,
+        "type": "list",
+        "enabled": true,
+        "address": "0x94",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "100%",
+            "value": 0
+          },
+          {
+            "name": "50%",
+            "value": 1
+          },
+          {
+            "name": "25%",
+            "value": 2
+          },
+          {
+            "name": "10%",
+            "value": 3
+          },
+          {
+            "name": "5%",
+            "value": 4
+          }
+        ]
+      },
+      {
         "name": "Protect Cartridge Save",
         "id": 32,
         "type": "list",

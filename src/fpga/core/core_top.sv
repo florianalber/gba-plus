@@ -1865,6 +1865,7 @@ reg ff_toggle = 0;          // 0 = Hold, 1 = Toggle
 // two the Pocket takes "defaultval" (or a stored setting) to be.
 reg [1:0] ff_speed = 2'd1;  // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg cart_protect = 0;       // 1 = never write to the cartridge's save chip
+reg [2:0] brightness = 3'd0; // 0 = 100 %, 1 = 50 %, 2 = 25 %, 3 = 10 %, 4 = 5 % (picture_dim.sv)
 
 
 reg [13:0] reset_counter = 0;
@@ -1882,6 +1883,7 @@ always @(posedge clk_74a) begin
         // Forward Speed has a new interact id, so its
         // stored value is dropped and the default (2x) applies.
         32'h80: ff_toggle      <= (bridge_wr_data[1:0] == 2'd1);
+        32'h94: brightness     <= bridge_wr_data[2:0];
         32'h9C: cart_protect   <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
         endcase
@@ -1896,6 +1898,9 @@ synch_3 cart_protect_sync(cart_protect, cart_protect_s, clk_sys);
 
 wire [1:0] ff_speed_s;
 synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
+
+wire [2:0] brightness_v;
+synch_3 #(.WIDTH(3)) brightness_sync(brightness, brightness_v, clk_vid);
 
 // ============================================================
 // Section 4: Video Output — framebuffer + raster scan
@@ -1928,6 +1933,7 @@ video_adapter video_out (
     .load_err        ( cart_load_err ),
     .load_progress   ( cart_load_progress ),
     .load_title      ( cart_hdr_text[127:32] ),
+    .brightness      ( brightness_v ),
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),

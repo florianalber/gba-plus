@@ -2,6 +2,14 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
+## Unreleased
+
+### Added
+
+- **Picture Brightness** (100%, 50%, 25%, 10%, 5%): makes the picture darker
+  than the Pocket's lowest backlight step. It scales the colors, so black does
+  not get darker and dark scenes lose contrast.
+
 ## v0.4.2
 
 ### Fixed
