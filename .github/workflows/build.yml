@@ -67,6 +67,7 @@ jobs:
         run: |
           mkdir -p build_output
           set -o pipefail
+          lscpu | grep 'Model name'  # the same seed can fit differently on another CPU
           docker run --rm --platform linux/amd64 \
             -v "${{ github.workspace }}:/build" -w /build \
             raetro/quartus@sha256:817a783727492269d33aa98c903e8efc216e95d785ee76bfc8f426eddee98d0b \
