@@ -2,7 +2,7 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
-## Unreleased
+## v0.5.0
 
 ### Added
 

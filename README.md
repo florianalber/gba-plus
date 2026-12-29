@@ -10,6 +10,8 @@ a fork of [K3V GBA](https://github.com/K3v-68/k3v-gba) that adds:
 - **Rewind** on X, about 15 seconds back.
 - **Fast forward you can actually play at**: throttled to 2x by default instead
   of running as fast as the core can go.
+- **Picture Brightness**: a picture darker than the Pocket's lowest backlight
+  step, for playing in the dark.
 - **Macros**: Select + X plays a button sequence you wrote yourself, for
   example a soft reset up to a shiny encounter.
 - **Your GBA cartridges**, played from the Pocket's slot.
