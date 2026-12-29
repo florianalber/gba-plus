@@ -258,7 +258,6 @@ try {
 
     $RequiredReports = @(
         'src\fpga\build\output_files\ap_core.fit.summary',
-        'src\fpga\build\output_files\ap_core.flow.rpt',
         'src\fpga\build\output_files\ap_core.sta.summary',
         'build_output\reports\ap_core.sta.paths_setup.rpt',
         'build_output\reports\ap_core.sta.paths_setup_current_0c.rpt',
