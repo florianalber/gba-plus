@@ -30,10 +30,27 @@ if {[info exists ::env(K3V_QSF_OVERRIDES)] && $::env(K3V_QSF_OVERRIDES) ne ""} {
     }
 }
 
-execute_flow -compile
+export_assignments
 project_close
 
-# project_open changes cwd to the project directory; restore it
+# The tools are started one by one instead of with "execute_flow -compile": that gave one of two
+# netlists for the same source and seed (37,766 or 37,717 logic cells, about one run in three
+# the second), so a seed that met timing in one build missed it in the next. Started like this,
+# synthesis gave the same netlist every time. Why the flow command differs is not known.
+cd [file join $base_dir src fpga build]
+foreach step {
+    {quartus_sh -t ../apf/build_id_gen.tcl}
+    {quartus_map gba_pocket -c ap_core --parallel=4}
+    {quartus_fit gba_pocket -c ap_core --parallel=4}
+    {quartus_asm gba_pocket -c ap_core}
+    {quartus_sta gba_pocket -c ap_core}
+} {
+    post_message "Running: $step"
+    if {[catch {exec {*}$step >@stdout 2>@stderr} result]} {
+        post_message -type error "Failed: $step: $result"
+        exit 1
+    }
+}
 cd $base_dir
 
 # Run custom STA report for detailed timing path analysis.

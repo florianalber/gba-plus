@@ -245,7 +245,6 @@ jobs:
             src/fpga/build/output_files/ap_core.fit.rpt
             src/fpga/build/output_files/ap_core.sta.summary
             src/fpga/build/output_files/ap_core.sta.rpt
-            src/fpga/build/output_files/ap_core.flow.rpt
             build_output/resource-usage.json
             build_output/resource-usage.md
             build_output/reports/
