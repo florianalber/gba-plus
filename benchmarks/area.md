@@ -140,7 +140,7 @@ Fit, db5f120 (run 52977525745), 35,887 logic cells (−1,879):
 | 10 | 17,541 | +0.462 | +0.050 | met |
 | 12 | 17,728 | +0.127 | +0.086 | met |
 
-Seed 10, the seed of the releases: 18,139 to **17,541 ALMs** (−598). The
+Seed 10, the seed of the releases at that time: 18,139 to **17,541 ALMs** (−598). The
 average of the six seeds falls from 18,110 to 17,414 (−696). Setup slack of
 `sys_pll` with seed 10 rises from +0.208 to +0.637 ns (the +0.462 in the table
 is the PSRAM output path), hold slack falls from +0.119 to +0.050 ns. The
@@ -186,6 +186,54 @@ domain synchronizer `save_state_controller|synch_3:savestate_out`. A
 synchronizer must stay in flip flops, which is why the setting is off. It could
 be turned on for the three picture pipelines only; that was not fitted.
 
+### Cartridge clock in BCD
+
+`gba_rtc_clock` kept the calendar in binary, twice (a working copy for the time
+that passed while the core was off), with three accumulators for days, hours
+and minutes, and converted to and from the BCD layout of the game and the save
+file. It now keeps the one calendar in BCD. One piece of logic steps it by a
+second, a minute, an hour or a day; the running clock uses the second, the
+catch-up all four. The outputs are held at their power-on values until the
+catch-up is over, as before.
+
+Synthesis, 13b647a against the rewrite:
+
+| | before | after |
+|---|---|---|
+| `gba_rtc_clock`, LUTs | 738 | 447 |
+| `gba_rtc_clock`, registers | 334 | 187 |
+| all, LUTs | 25,204 | 24,861 |
+| all, registers | 19,411 | 19,273 |
+| estimate, ALMs | 16,988 | 16,763 |
+
+Fit, a5f21e4 (run 52990688570), 35,484 logic cells (−403):
+
+| Seed | ALMs | Setup | Hold | Timing |
+|---|---|---|---|---|
+| 1 | 16,913 | +0.088 | +0.038 | met |
+| 2 | 16,979 | +0.006 | +0.085 | met |
+| 3 | 16,971 | +0.087 | +0.119 | met |
+| 4 | 16,922 | +0.128 | +0.011 | met |
+| 10 | 16,990 | −0.008 | +0.116 | failed |
+| 12 | 16,986 | +0.263 | +0.119 | met |
+
+The average of the six seeds falls from 17,414 to 16,960 ALMs (−454), twice
+what the synthesis estimated. Seed 10 misses setup by 0.008 ns on one path of
+`sys_pll`, so the releases move to **seed 12**: 17,541 to **16,986 ALMs**,
+setup +0.263 ns, hold +0.119 ns. SDRAM read margins of seed 12: setup 0.608,
+hold 1.327.
+
+Of the 447 LUTs, 74 only hold the outputs back during the catch-up. A first
+version compared the two timestamps and subtracted them separately; taking
+the borrow of the subtraction as the comparison saved 98 LUTs.
+
+The behaviour did not change: for 5,000 random sequences of writes, resets and
+ticks the old and the new module gave the same outputs in every clock, counted
+from the end of the catch-up (`tests/rtc/tb_rtc_trace.vhd`; `run.py` keeps the
+hashes of 24 of them). Only the catch-up takes a different number of clocks:
+two per day, hour, minute and second that passed, at most 1 ms (for the 136
+years that fit into the 32 bit timestamp).
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
@@ -203,9 +251,9 @@ Estimates from reading the code and the table above, not measured.
 
 | Candidate | Size today | Idea | Risk |
 |---|---|---|---|
-| `gba_rtc_clock` | 737 LUTs, 334 registers | It keeps the time in binary, twice, and converts to BCD for the game. Keeping it in BCD and stepping it serially could halve it. | Medium: date arithmetic, covered by `tests/rtc`. |
 | `gba_timer` | 638 LUTs | Each timer adds up to several cycles per step with its own adder and compare. | Medium: timer accuracy shows in music and game speed. |
-| Shift registers in RAM | 322 registers | See above, for the three picture pipelines only. | Low to medium: touches picture timing, 3 more M10K blocks. |
+| Shift registers in RAM | 150 registers | Tried in synthesis with `AUTO_SHIFT_REGISTER_RECOGNITION AUTO` as an instance assignment for `video_adapter` and `gba_gpu_drawer` only: two pipelines move into RAM, 150 registers fewer, the estimate rises by 26 ALMs. Not fitted. | Low gain for 2 M10K blocks and a change in the picture pipelines. |
+| `data_unloader` | 159 LUTs, 519 registers | It only serves the 16 bytes of the `.rtc` file now, through two FIFOs kept in registers. | High: `quartus-resource-budget.json` records that these queues went back to registers on purpose, and the path can only be proven on a Pocket. |
 | `gba_sound_ch3` wave RAM | 515 registers | 2 × 32 samples of 4 bits sit in flip flops; a small RAM would do. | Medium. |
 | Rest of the savestate copies | 136 registers | Same change as PR 43 for the smaller registers (GPU position, sound, GPIO). | Low, small gain. |
 | `save_snapshot` | 506 LUTs | Two CRC32 units; one could serve both checks in turn. | Medium: guards cartridge saves. |

@@ -24,7 +24,7 @@ Game Boy Advance core for the Analogue Pocket (openFPGA), a fork of K3V GBA. Use
 - List options in `interact.json` use the values 0, 1, 2 in menu order, so that `defaultval` means the same as a value and as a position. Give an entry a new `id` when the meaning of its values changes; the Pocket stores settings by id.
 
 # Pitfalls
-- The FPGA is about 95 % full, so any netlist change can miss timing. Run a seed sweep before changing RTL for it. The ALM estimate of a synthesis does not predict the fit. A new seed goes into both `src/fpga/build/ap_core.qsf` and `benchmarks/quartus-resource-budget.json`.
+- The FPGA is about 92 % full, so any netlist change can miss timing. Run a seed sweep before changing RTL for it. The ALM estimate of a synthesis does not predict the fit. A new seed goes into both `src/fpga/build/ap_core.qsf` and `benchmarks/quartus-resource-budget.json`.
 - Quartus treats a register as constant if it is only ever set and its start value stands only in the port declaration (`output reg x = 1'b0`), and removes the logic behind it. Simulation does not show this. It removed the whole ROM copy from the first two cartridge betas. Clear such registers explicitly and look for your own signals under "Removed Registers" in `ap_core.map.rpt`.
 - A bridge read returns the word latched at the previous `bridge_rd`. Data sources must latch on `bridge_rd`.
 - Do not judge cartridge support by simulation alone: EEPROM saves passed there and failed on the Pocket.
