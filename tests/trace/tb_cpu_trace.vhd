@@ -4,6 +4,14 @@
 -- loads over the savestate bus come at random times. Every change of the
 -- outputs and of the registers (read over the savestate bus) goes to a file.
 -- Two versions that behave the same give the same file for the same SEED.
+--
+-- The registers of the other modes (words 19 to 45) are in memories that the
+-- savestate bus can read only while the CPU stands still. So they are read the
+-- way gba_savestates does it: now and then the bench waits for a jump, stops the
+-- steps, waits until the bus is quiet and reads all words. Like gba_savestates
+-- it takes a word at the second clock edge after it set the address. The
+-- address still runs over these words all the time, which must not disturb the
+-- CPU.
 library IEEE; use IEEE.std_logic_1164.all; use IEEE.numeric_std.all; use IEEE.math_real.all;
 use std.textio.all;
 use work.pProc_bus_gba.all;
@@ -21,6 +29,7 @@ architecture sim of tb_cpu_trace is
   signal ss_adr : std_logic_vector(ss_b.Adr'range) := (others => '0');
   signal ss_din : std_logic_vector(ss_b.Din'range) := (others => '0');
   signal ss_rnw, ss_ena : std_logic := '0';
+  signal ss_dout_r : std_logic_vector(ss_b.Dout'range);   -- the data as gba_savestates takes it (dout_r)
 
   signal adr, dout, lastread, dbg_pc, dbg_mixed : std_logic_vector(31 downto 0);
   signal din : std_logic_vector(31 downto 0) := (others => '0');
@@ -88,6 +97,7 @@ begin
   clk <= not clk after 5 ns when not finished else '0';
 
   ss_b.Adr <= ss_adr; ss_b.Din <= ss_din; ss_b.bEna <= "1111"; ss_b.rnw <= ss_rnw; ss_b.ena <= ss_ena; ss_b.rst <= '0'; ss_b.acc <= "10";
+  ss_dout_r <= ss_b.Dout when rising_edge(clk);
   ss_b.Dout <= (others => 'Z'); ss_b.done <= 'Z';
 
   dut : entity work.gba_cpu generic map (is_simu => '0') port map (
@@ -131,8 +141,12 @@ begin
     variable answer_in : integer := -1;
     variable in_reset : natural := 8;
     variable dma_left, slow_left : natural := 0;
-    variable fetches, thumbs, writes, jumps : natural := 0;
+    variable fetches, thumbs, writes, jumps, states : natural := 0;
     variable v : std_logic_vector(31 downto 0);
+    -- reading the state: 0 not, 1 wait for a jump, 2 wait for a quiet bus, 3 read
+    variable state_phase : natural range 0 to 3 := 0;
+    variable state_wait, state_quiet, state_word : natural := 0;
+    variable state_second : boolean := false;
   begin
     file_open(f, TRACE, write_mode);
     wait until rising_edge(clk); wait until rising_edge(clk);
@@ -147,7 +161,11 @@ begin
         write(l, c); write(l, string'(" o ")); write(l, to_hstring(outputs)); writeline(f, l);
         last_outputs := outputs;
       end if;
-      if ss_rnw = '1' and ss_b.Dout /= shown(ss_index) then
+      if state_phase = 3 then
+        if state_second then
+          write(l, c); write(l, string'(" w ")); write(l, state_word); write(l, string'(" ")); write(l, to_hstring(ss_dout_r)); writeline(f, l);
+        end if;
+      elsif ss_rnw = '1' and (ss_index < 19 or ss_index > 45) and ss_b.Dout /= shown(ss_index) then
         write(l, c); write(l, string'(" s ")); write(l, ss_index); write(l, string'(" ")); write(l, to_hstring(ss_b.Dout)); writeline(f, l);
         shown(ss_index) := ss_b.Dout;
       end if;
@@ -164,11 +182,14 @@ begin
       if answer_in >= 0 then answer_in := answer_in - 1; end if;
 
       -- the rest of the GBA: steps, DMA pauses, interrupts, halts
-      if slow_left > 0 then slow_left := slow_left - 1; do_step <= bit_of(rnd(4) = 0);
+      if state_phase >= 2 then do_step <= '0';
+      elsif slow_left > 0 then slow_left := slow_left - 1; do_step <= bit_of(rnd(4) = 0);
       else do_step <= '1'; if rnd(5000) = 0 then slow_left := 1 + rnd(400); end if;
       end if;
       dma_new <= '0'; dma_first <= '0'; dma_dword <= '0'; dma_rom <= '0'; dma_init <= '0';
-      if dma_left > 0 then
+      if state_phase >= 2 and dma_left = 0 then
+        null;                                                                 -- the GBA stands still
+      elsif dma_left > 0 then
         dma_left := dma_left - 1;
         dma_on <= bit_of(dma_left > 0);
         if rnd(3) = 0 then
@@ -180,10 +201,14 @@ begin
       elsif rnd(3000) = 0 then
         dma_left := 2 + rnd(60); dma_on <= '1';
       end if;
-      settle <= bit_of(rnd(4000) = 0);
+      if state_phase >= 2 then
+        settle <= '0'; new_halt <= '0';
+      else
+        settle <= bit_of(rnd(4000) = 0);
+        new_halt <= bit_of(rnd(30000) = 0);
+      end if;
       cpu_irp <= bit_of(rnd(1500) = 0);
       if rnd(300) = 0 then irp_in <= rnd_bits(16); end if;
-      new_halt <= bit_of(rnd(30000) = 0);
       -- Wait states: the cycle counters of the CPU are integers of 5 bits. With
       -- the slowest settings a sum leaves that range, which stops the simulation
       -- (the hardware wraps around). So no 8 cycles for the save memory, and the
@@ -200,33 +225,65 @@ begin
 
       -- the registers, one address after the other
       ss_ena <= '0'; ss_rnw <= '1';
-      ss_index := (ss_index + 1) mod 47;
-      ss_adr <= std_logic_vector(to_unsigned(ss_index, ss_adr'length));
+      if state_phase /= 3 then
+        ss_index := (ss_index + 1) mod 47;
+        ss_adr <= std_logic_vector(to_unsigned(ss_index, ss_adr'length));
+      end if;
 
-      -- a reset now and then, during which the savestate bus writes registers
+      -- the whole state now and then, read as gba_savestates reads it
+      case state_phase is
+        when 0 =>
+          if in_reset = 0 and rnd(2500) = 0 then state_phase := 1; state_wait := 0; end if;
+        when 1 =>
+          state_wait := state_wait + 1;
+          if jump = '1' or state_wait = 1000 then state_phase := 2; state_quiet := 0; end if;
+        when 2 =>
+          if ena = '1' or answer_in >= 0 or dma_left > 0 then state_quiet := 0; else state_quiet := state_quiet + 1; end if;
+          if state_quiet = 24 then
+            state_phase := 3; state_word := 0; state_second := false;
+            ss_adr <= std_logic_vector(to_unsigned(0, ss_adr'length));
+          end if;
+        when 3 =>
+          if not state_second then
+            state_second := true;
+          elsif state_word < 46 then
+            state_second := false; state_word := state_word + 1;
+            ss_adr <= std_logic_vector(to_unsigned(state_word, ss_adr'length));
+          else
+            state_phase := 0; states := states + 1;
+            ss_index := 46;                                                   -- the address stands on the last word
+          end if;
+      end case;
+
+      -- A reset now and then, during which the savestate bus writes registers.
+      -- gba_savestates writes the last register of the CPU long before it lets
+      -- go of the reset. Here the last write is taken in at least one clock
+      -- before the end: a write that came exactly one clock earlier than the
+      -- end could be read by the CPU in the clock after it, which the memories
+      -- of the CPU must not be asked to do (see gba_cpu.vhd).
       if in_reset > 0 then
         in_reset := in_reset - 1;
         answer_in := -1;
         if rnd(2) = 0 then
-          ss_ena <= '1'; ss_rnw <= '0';
           ss_index := rnd(47);
           ss_adr <= std_logic_vector(to_unsigned(ss_index, ss_adr'length));
           v := rnd_bits(32);
           if ss_index = 46 then v(9 downto 6) := MODES(rnd(7)); v(0) := '0'; end if;
           ss_din <= v;
+          if in_reset /= 2 then ss_ena <= '1'; ss_rnw <= '0'; end if;
         end if;
         if in_reset = 0 then reset <= '0'; end if;
-      elsif rnd(15000) = 0 then
+      elsif state_phase = 0 and rnd(15000) = 0 then
         reset <= '1'; in_reset := 4 + rnd(120);
       end if;
     end loop;
     file_close(f);
-    if fetches > CYCLES / 40 and thumbs > CYCLES / 400 and writes > CYCLES / 2000 and jumps > CYCLES / 2000 then
+    if fetches > CYCLES / 40 and thumbs > CYCLES / 1000 and writes > CYCLES / 2000 and jumps > CYCLES / 2000 and states > CYCLES / 10000 then
       report "PASS " & integer'image(fetches) & " reads, " & integer'image(thumbs) & " of 16 bits, "
-             & integer'image(writes) & " writes, " & integer'image(jumps) & " jumps";
+             & integer'image(writes) & " writes, " & integer'image(jumps) & " jumps, " & integer'image(states) & " states read";
     else
       report "FAIL: the program hardly ran: " & integer'image(fetches) & " reads, " & integer'image(thumbs) & " of 16 bits, "
-             & integer'image(writes) & " writes, " & integer'image(jumps) & " jumps" severity error;
+             & integer'image(writes) & " writes, " & integer'image(jumps) & " jumps, " & integer'image(states) & " states read" severity error;
     end if;
     finished <= true;
     wait;

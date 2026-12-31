@@ -38,7 +38,9 @@ def simulate(ghdl: str, work: str, run: tuple[str, ...]) -> bool:
         cwd=work, capture_output=True, text=True)
     output = result.stdout + result.stderr
     print(output, end="")
-    return result.returncode == 0 and "PASS" in output
+    # "gba_cpu:" begins the notes of the CPU about the memories that hold the
+    # registers of the other modes (see gba_cpu.vhd); none may come up here
+    return result.returncode == 0 and "PASS" in output and "gba_cpu:" not in output
 
 
 def main() -> int:

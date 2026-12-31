@@ -14,7 +14,7 @@ rewrite.
 | `tb_sound_ch3.vhd` | `gba_sound_ch3` | wave memory in a small RAM instead of registers |
 | `tb_dma_trace.vhd` | `gba_dma` with its four `gba_dma_module` | one adder for each address instead of four |
 | `tb_timer_trace.vhd` | `gba_timer` with its four `gba_timer_module` | one adder for each counter |
-| `tb_cpu_trace.vhd` | `gba_cpu` | one adder in the ALU, one for the address of a transfer, one register read for two uses |
+| `tb_cpu_trace.vhd` | `gba_cpu` | one adder in the ALU, one for the address of a transfer, one register read for two uses; the registers of the other modes in eight small memories instead of 27 registers |
 | `tb_mode0_trace.vhd` | `gba_drawer_mode0` | the offset of a pixel in its tile put together from bits and added once |
 
 Run them with `python3 tests/trace/run.py`. They take about two minutes on four cores.
@@ -22,6 +22,18 @@ Run them with `python3 tests/trace/run.py`. They take about two minutes on four 
 The CPU bench has no program of its own: the memory returns a hash of the address, shaped so
 that every kind of instruction comes up often, and the CPU runs whatever it finds, in ARM and
 Thumb, through interrupts, halts, resets and loads of its registers.
+
+The registers of the other modes (r13, r14 and SPSR of each mode, r8 to r12 of FIQ) are in
+memories, which the savestate bus can read only while the CPU does not. So the bench reads them
+the way `gba_savestates` does: now and then it waits for a jump, stops the steps, waits until
+the bus is quiet and reads the whole state, each word at the second clock edge after the
+address. A bench that has to change like this needs new hashes: record them with the new bench
+and the module as it was, after that module has given the old hashes with the old bench.
+
+In the simulation `gba_cpu` reports, with a note that begins with `gba_cpu:`, the cases in
+which the memories cannot do what the registers did (they are listed above the memories in
+`gba_cpu.vhd`), and a word that is read in the clock after it was written, which Quartus does
+not check. `run.py` fails if such a note appears.
 
 ## Rewriting another module
 
