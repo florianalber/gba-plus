@@ -52,6 +52,12 @@ BENCHES = {
         ("81d9a47b1075e1ec", "fb4701f2d826ba89", "eeda5ca5ea26124c", "b8ed35c84cfd0d34"),
         ["--assert-level=none"],
     ),
+    # five sums for the address of a pixel in its tile
+    "tb_mode0_trace": (
+        ["gba_drawer_mode0.vhd"],
+        ("1c55d2c14a73b5b8", "c9926b1e0ca2bce8", "82176b68d8f07536", "32eab9880840937b"),
+        [],
+    ),
 }
 
 

@@ -464,6 +464,44 @@ Tried in the CPU and not adopted:
 | One rotator for all five kinds of shift | 23,404 to 23,432 | 19,018 to 18,889 | 15,772 to 15,765 | 28 LUTs more for 129 registers fewer; compared with the old CPU for one sequence only. Worth a fit if space is needed again. |
 | The 46 savestate words of the CPU read through one multiplexer by address instead of a selector for each word | 23,404 to 22,961 | 19,018 to 19,020 | 15,772 to 15,715 | 443 LUTs fewer but hardly an ALM by the estimate: the multiplexer needs wide LUTs, which do not share an ALM. Same file for 8 sequences. |
 
+### Tile backgrounds: the offset in a tile from bits
+
+`gba_drawer_mode0` draws the tile backgrounds and is built four times. For the
+address of a pixel it added the byte in the row (`x`, `3 - x` or `7 - x` with
+a flip) to the start of the tile and then the row (`y * 4` or `y * 8`, with
+`7 - y` for a flip): five sums in a chain of two. The byte and the row never
+share a bit, and a flip only turns the bits over. The module now puts the
+offset together from these bits and adds it once.
+
+Synthesis on the tree with the CPU change:
+
+| | before | after |
+|---|---|---|
+| `gba_drawer_mode0`, LUTs, each of four | 227 to 232 | 182 to 185 |
+| all, LUTs | 23,404 | 23,230 |
+| all, registers | 19,018 | 19,020 |
+| estimate, ALMs | 15,772 | 15,749 |
+
+The registers of the module are the same; bits 17 and 18 of `pixeladdr_base`
+were removed before as stuck at 0 and are removed now as unused.
+
+No other test draws a picture: the tests of the whole core replace the GPU,
+and `tests/video` checks the video adapter. `tests/trace/tb_mode0_trace.vhd`
+is the guard. It draws lines with every setting of a background, scroll
+positions, mosaic, a memory and a palette that hold a hash of the address and
+answer after a random delay, and settings that change in the middle of a line.
+The old and the new module gave the same file for 40 sequences of 200,000
+clocks (about 2,500 lines and 580,000 pixels). Six versions with one deliberate error
+each were all noticed: a flip left out for 16 or for 256 colors or for the
+row, a wrong shift of the row, the wrong bits of `x`, and an OR in place of
+the sum. The last one only differs when the color depth changes between the
+two clocks in which the address is formed, which the bench reaches.
+
+The same idea in the sprites, one sum each for the address of a line and of a
+pixel in `gba_drawer_obj`, came to 23,370 LUTs and an estimate of 15,756 ALMs
+from the same start and was not adopted: 34 LUTs do not pay for a change in
+the largest drawer.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
@@ -481,7 +519,6 @@ Estimates from reading the code and the table above, not measured.
 
 | Candidate | Size today | Idea | Risk |
 |---|---|---|---|
-| Picture: tile and pixel addresses | `gba_drawer_obj` 2,009 LUTs, `gba_drawer_mode0` 4 × 230 LUTs | Measured in synthesis on the tree with the CPU change (23,404 LUTs, estimate 15,772 ALMs). One sum each for the address of a line and of a pixel in `gba_drawer_obj`: 23,370 LUTs, estimate 15,756; not adopted. The offset in a tile put together from bits and added once in `gba_drawer_mode0`: 23,230 LUTs over its four instances, estimate 15,749. | Medium: every picture depends on it; `tests/video` compares pictures. |
 | Sound: cycle counters | adders of 17 to 24 bits | `soundcycles_*` in the four channels count up and subtract a constant in separate sums. | Low, small gain. |
 | Shift registers in RAM | 150 registers | Tried in synthesis with `AUTO_SHIFT_REGISTER_RECOGNITION AUTO` as an instance assignment for `video_adapter` and `gba_gpu_drawer` only: two pipelines move into RAM, 150 registers fewer, the estimate rises by 26 ALMs. Not fitted. | Low gain for 2 M10K blocks and a change in the picture pipelines. |
 | `data_unloader` | 159 LUTs, 519 registers | It only serves the 16 bytes of the `.rtc` file now, through two FIFOs kept in registers. | High: `quartus-resource-budget.json` records that these queues went back to registers on purpose, and the path can only be proven on a Pocket. |
