@@ -54,8 +54,19 @@ architecture arch of gba_sound_ch3 is
    signal waveram_written3 : std_logic;
    signal waveram_written4 : std_logic;
  
-   type t_waveram is array(0 to 1, 0 to 31) of std_logic_vector(3 downto 0);
-   signal waveram : t_waveram := (others => (others => (others => '0')));
+   -- Two banks of 32 samples. A word holds the eight samples of one register,
+   -- words 0 to 3 are bank 0. Kept in LUT RAM, which is read without a clock,
+   -- so the timing is that of the registers it replaced.
+   type t_waveram is array(0 to 7) of std_logic_vector(31 downto 0);
+   signal waveram : t_waveram := (others => (others => '0'));
+   attribute ramstyle : string;
+   attribute ramstyle of waveram : signal is "MLAB, no_rw_check";
+
+   signal waveram_we     : std_logic;
+   signal waveram_wword  : integer range 0 to 3;
+   signal waveram_wdata  : std_logic_vector(31 downto 0);
+   signal waveram_rword  : std_logic_vector(31 downto 0);
+   signal waveram_sample : std_logic_vector(3 downto 0);
    
    signal bank_access         : integer range 0 to 1;
    signal bank_play           : integer range 0 to 1 := 0;
@@ -104,39 +115,42 @@ begin
    
    bank_access <= 1 - bank_play;
    
+   -- The four registers have addresses of their own, so the bus writes one at
+   -- a time. A register is copied into the bank that is not played.
+   waveram_we    <= waveram_written or waveram_written2 or waveram_written3 or waveram_written4;
+   waveram_wword <= 0 when waveram_written  = '1' else
+                    1 when waveram_written2 = '1' else
+                    2 when waveram_written3 = '1' else
+                    3;
+   waveram_wdata <= REG_WAVE_RAM  when waveram_written  = '1' else
+                    REG_WAVE_RAM2 when waveram_written2 = '1' else
+                    REG_WAVE_RAM3 when waveram_written3 = '1' else
+                    REG_WAVE_RAM4;
+
+   process (clk100)
+   begin
+      if rising_edge(clk100) then
+         if (waveram_we = '1') then
+            waveram(bank_access * 4 + waveram_wword) <= waveram_wdata;
+         end if;
+      end if;
+   end process;
+
+   -- The first sample of a byte is its high half.
+   waveram_rword  <= waveram(bank_play * 4 + to_integer(wavetable_ptr(4 downto 3)));
+   waveram_sample <= waveram_rword(7 downto 4)   when wavetable_ptr(2 downto 0) = "000" else
+                     waveram_rword(3 downto 0)   when wavetable_ptr(2 downto 0) = "001" else
+                     waveram_rword(15 downto 12) when wavetable_ptr(2 downto 0) = "010" else
+                     waveram_rword(11 downto 8)  when wavetable_ptr(2 downto 0) = "011" else
+                     waveram_rword(23 downto 20) when wavetable_ptr(2 downto 0) = "100" else
+                     waveram_rword(19 downto 16) when wavetable_ptr(2 downto 0) = "101" else
+                     waveram_rword(31 downto 28) when wavetable_ptr(2 downto 0) = "110" else
+                     waveram_rword(27 downto 24);
+
    process (clk100)
    begin
       if rising_edge(clk100) then
       
-         -- waveram
-         if (waveram_written = '1') then 
-            for i in 0 to 3 loop
-               waveram(bank_access, i * 2 + 0) <= REG_WAVE_RAM((i * 8) + 7 downto (i * 8) + 4);
-               waveram(bank_access, i * 2 + 1) <= REG_WAVE_RAM((i * 8) + 3 downto (i * 8) + 0);
-            end loop;
-         end if;
-         
-         if (waveram_written2 = '1') then 
-            for i in 0 to 3 loop
-               waveram(bank_access, i * 2 + 8) <= REG_WAVE_RAM2((i * 8) + 7 downto (i * 8) + 4);
-               waveram(bank_access, i * 2 + 9) <= REG_WAVE_RAM2((i * 8) + 3 downto (i * 8) + 0);
-            end loop;
-         end if;
-         
-         if (waveram_written3 = '1') then 
-            for i in 0 to 3 loop
-               waveram(bank_access, i * 2 + 16) <= REG_WAVE_RAM3((i * 8) + 7 downto (i * 8) + 4);
-               waveram(bank_access, i * 2 + 17) <= REG_WAVE_RAM3((i * 8) + 3 downto (i * 8) + 0);
-            end loop;
-         end if;
-         
-         if (waveram_written4 = '1') then 
-            for i in 0 to 3 loop
-               waveram(bank_access, i * 2 + 24) <= REG_WAVE_RAM4((i * 8) + 7 downto (i * 8) + 4);
-               waveram(bank_access, i * 2 + 25) <= REG_WAVE_RAM4((i * 8) + 3 downto (i * 8) + 0);
-            end loop;
-         end if;
-         
          if (gb_on = '0') then
          
             sound_out <= (others => '0');
@@ -226,7 +240,7 @@ begin
                end if;
                
                -- wavetable
-               wave_vol <= (to_integer(unsigned(waveram(bank_play, to_integer(wavetable_ptr(4 downto 0))))) - 8) * 2;
+               wave_vol <= (to_integer(unsigned(waveram_sample)) - 8) * 2;
                
                if (REG_SOUND3CNT_H_Force_Volume = "1") then
                   wave_vol_shifted <= wave_vol * 3 / 4;

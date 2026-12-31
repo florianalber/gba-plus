@@ -119,6 +119,20 @@ architecture arch of gba_dma_module is
    );
    signal state : tstate := IDLE;
 
+   signal source_up : std_logic;
+   signal target_up : std_logic;
+
+   -- +4, -4, +2 or -2 as one two's complement number, so that each address needs one adder
+   function address_step(down : std_logic; dword : std_logic) return unsigned is
+      variable result : unsigned(27 downto 0);
+   begin
+      result    := (others => down);
+      result(0) := '0';
+      result(1) := not dword;
+      result(2) := dword or down;
+      return result;
+   end function;
+
    -- savestate
    -- no second register for a load: written over the savestate bus while the reset is held
    signal ss_load_source          : std_logic;
@@ -128,6 +142,9 @@ architecture arch of gba_dma_module is
    
    
 begin 
+
+   source_up <= '1' when (source_Adr_Control = 0 or source_Adr_Control = 3 or (addr_source >= 16#8000000# and addr_source < 16#E000000#)) else '0';
+   target_up <= '1' when (dest_Addr_Control = 0 or (dest_Addr_Control = 3 and Start_Timing /= 3)) else '0';
 
    gDRQ : if has_DRQ = true generate
    begin
@@ -368,30 +385,12 @@ begin
                            end if;
                            
                            -- next settings
-                           if (Transfer_Type_DW = '1') then
-                              if (source_Adr_Control = 0 or source_Adr_Control = 3 or (addr_source >= 16#8000000# and addr_source < 16#E000000#)) then 
-                                 addr_source <= addr_source + 4; 
-                              elsif (source_Adr_Control = 1) then
-                                 addr_source <= addr_source - 4;
-                              end if;
-   
-                              if (dest_Addr_Control = 0 or (dest_Addr_Control = 3 and Start_Timing /= 3)) then
-                                 addr_target <= addr_target + 4;
-                              elsif (dest_Addr_Control = 1) then
-                                 addr_target <= addr_target - 4;
-                              end if;
-                           else
-                              if (source_Adr_Control = 0 or source_Adr_Control = 3 or (addr_source >= 16#8000000# and addr_source < 16#E000000#)) then 
-                                 addr_source <= addr_source + 2; 
-                              elsif (source_Adr_Control = 1) then
-                                 addr_source <= addr_source - 2;
-                              end if;
-   
-                              if (dest_Addr_Control = 0 or (dest_Addr_Control = 3 and Start_Timing /= 3)) then
-                                 addr_target <= addr_target + 2;
-                              elsif (dest_Addr_Control = 1) then
-                                 addr_target <= addr_target - 2;
-                              end if;
+                           if (source_up = '1' or source_Adr_Control = 1) then
+                              addr_source <= addr_source + address_step(not source_up, Transfer_Type_DW);
+                           end if;
+
+                           if (target_up = '1' or dest_Addr_Control = 1) then
+                              addr_target <= addr_target + address_step(not target_up, Transfer_Type_DW);
                            end if;
                            -- timing
                            dma_new_cycles   <= '1';

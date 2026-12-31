@@ -157,6 +157,10 @@ margins above did not move. Check both when this area changes.
 `tests/boot/tb_state_roundtrip.vhd` wrote the same four states (49,570 entries
 of 64 bits each) with the core before and after the change.
 
+The owner tested the package of this change on a Pocket: a ROM with Memories
+created and loaded, rewind, Reset Core, a Memory made with v0.5.0, Play
+Cartridge with a Memory, sleep and wake all worked.
+
 ### Area synthesis: no gain
 
 `OPTIMIZATION_TECHNIQUE AREA` instead of `SPEED`, measured on 10bd30a.
@@ -234,6 +238,74 @@ hashes of 24 of them). Only the catch-up takes a different number of clocks:
 two per day, hour, minute and second that passed, at most 1 ms (for the 136
 years that fit into the 32 bit timestamp).
 
+The owner tried the package on a Pocket with the three steps of the pull
+request (a game without clock starts, a Pokémon game shows the right time, the
+clock has moved on after the core was closed for a while) and reported that it
+works.
+
+### One adder instead of several: DMA and timers
+
+Quartus does not share an adder between branches that exclude each other.
+`gba_dma_module` stepped each of its two addresses with `addr + 4`, `addr - 4`,
+`addr + 2` and `addr - 2` in four branches, and synthesis built four adders of
+28 bits and a multiplexer for each address, in each of the four channels. The
+module now forms the step first (+4, −4, +2 or −2 as one two's complement
+number) and adds once.
+
+`gba_timer_module` had four sums for its counter and three for the prescale
+counter. It now chooses what to add and has one adder for each. The prescaler
+is 1, 64, 256 or 1024, so the comparison with it looks at the upper bits of the
+prescale counter instead of using a comparator.
+
+Synthesis, each alone:
+
+| | before | after |
+|---|---|---|
+| `gba_dma`, LUTs | 2,004 | 1,095 |
+| estimate with the DMA change, ALMs | 16,747 | 16,241 |
+| `gba_timer`, LUTs | 632 | 448 |
+| `gba_timer`, registers | 299 | 291 |
+| estimate with the timer change, ALMs | 16,747 | 16,643 |
+
+No register of the two modules is removed that was not removed before (the
+prescaler border of the timers is gone from the source).
+
+The same pattern is in other modules, see the candidates below. To find it,
+look for a signal that is assigned several different sums.
+
+### Wave memory of sound channel 3 in LUT RAM
+
+The 2 × 32 samples of 4 bits sat in 256 registers with a multiplexer over all
+of them for reading. They are now a memory of 8 words of 32 bits in LUT RAM
+(`ramstyle` "MLAB"; Quartus infers an `altdpram`). A word is one of the four
+wave registers of a bank and is written at once; the memory is read without a
+clock, so the sample arrives in the same clock as before.
+
+Synthesis of the three changes together, 2e454c3 against the changes:
+
+| | before | after |
+|---|---|---|
+| `gba_dma`, LUTs | 1,979 | 1,098 |
+| `gba_timer`, LUTs | 641 | 441 |
+| `gba_sound_ch3`, LUTs | 317 | 275 |
+| `gba_sound_ch3`, registers | 515 | 259 |
+| all, LUTs | 24,861 | 23,789 |
+| all, registers | 19,273 | 19,020 |
+| MLAB memory bits | 1,024 | 1,280 |
+| estimate, ALMs | 16,763 | 16,141 |
+
+The behaviour did not change. `tests/trace` has a bench for each of the three
+modules that drives it with random traffic and writes every change of the
+outputs, and of the internal addresses and counters, to a file. The old and the
+new module gave the same file for 40 sequences of 400,000 clocks each for the
+DMA (more than a million transfers) and for the timers, and for 6.3 million
+clocks of channel 3. `run.py`
+keeps the hashes of four sequences each, recorded with the old modules. Of 19
+versions with one deliberate error each (a wrong step, a wrong prescaler, a
+swapped sample and so on), the benches noticed all; one error in the timers
+was only noticed after the bench was made to repeat a start just before cycles
+arrive.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
@@ -251,10 +323,12 @@ Estimates from reading the code and the table above, not measured.
 
 | Candidate | Size today | Idea | Risk |
 |---|---|---|---|
-| `gba_timer` | 638 LUTs | Each timer adds up to several cycles per step with its own adder and compare. | Medium: timer accuracy shows in music and game speed. |
+| CPU: address of a data transfer | 7 adders of 32 bits | `busaddress` is assigned `+ busaddmod`, `- busaddmod`, `+ 4`, `- 4` and a block start in separate branches of `gba_cpu`. One adder with a chosen operand, as in the DMA. | Medium: the CPU decides the timing, so it needs a sweep. It also needs a trace bench first. |
+| CPU: program counter and ALU | about 8 adders of 32 bits | `PC + 2`, `PC + 4`, `new_pc + 2`, `new_pc + 4`; the ALU has `op1 + op2` and `op1 + op2 + 1`, `op1 - op2` and `op1 - op2 - 1` as separate sums instead of one adder with a carry. | Medium, as above. |
+| Picture: tile and pixel addresses | several adders of 15 to 19 bits | `pixeladdr_calc` in `gba_drawer_obj` has six sums, `pixeladdr` in `gba_drawer_mode0` five. | Medium: every picture depends on it; `tests/video` compares pictures. |
+| Sound: cycle counters | adders of 17 to 24 bits | `soundcycles_*` in the four channels count up and subtract a constant in separate sums. | Low, small gain. |
 | Shift registers in RAM | 150 registers | Tried in synthesis with `AUTO_SHIFT_REGISTER_RECOGNITION AUTO` as an instance assignment for `video_adapter` and `gba_gpu_drawer` only: two pipelines move into RAM, 150 registers fewer, the estimate rises by 26 ALMs. Not fitted. | Low gain for 2 M10K blocks and a change in the picture pipelines. |
 | `data_unloader` | 159 LUTs, 519 registers | It only serves the 16 bytes of the `.rtc` file now, through two FIFOs kept in registers. | High: `quartus-resource-budget.json` records that these queues went back to registers on purpose, and the path can only be proven on a Pocket. |
-| `gba_sound_ch3` wave RAM | 515 registers | 2 × 32 samples of 4 bits sit in flip flops; a small RAM would do. | Medium. |
 | Rest of the savestate copies | 136 registers | Same change as PR 43 for the smaller registers (GPU position, sound, GPIO). | Low, small gain. |
 | `save_snapshot` | 506 LUTs | Two CRC32 units; one could serve both checks in turn. | Medium: guards cartridge saves. |
 | `screen_overlay` | about 80 LUTs | A divider and a modulo for the layout; constants or a counter would do. | Low. |

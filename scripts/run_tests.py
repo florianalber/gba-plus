@@ -188,6 +188,7 @@ def main() -> int:
         ],
     )
     run(root, [python, "tests/boot/run.py", "--ghdl", ghdl])
+    run(root, [python, "tests/trace/run.py", "--ghdl", ghdl])
     run(root, [python, "tests/timing_gate/run.py"])
     save_command = [
         python,
