@@ -109,7 +109,8 @@ begin
     variable y_scrolled_u   : unsigned(9 downto 0);
     variable x_mod256       : integer range 0 to 255;
     variable x_tile_col     : integer range 0 to 31;
-    variable pixel_x_byte   : integer range 0 to 7;
+    variable pixel_x_bits   : unsigned(2 downto 0);
+    variable tile_offset    : unsigned(5 downto 0);
     variable y_tile_row     : unsigned(2 downto 0);
    begin
       if rising_edge(clk100) then
@@ -213,32 +214,28 @@ begin
                x_scrolled_u := to_unsigned(x_scrolled, 10);
                y_scrolled_u := to_unsigned(y_scrolled, 10);
 
-               if (hicolor = '0') then
-                  pixel_x_byte := to_integer(x_scrolled_u(2 downto 1));
-               else
-                  pixel_x_byte := to_integer(x_scrolled_u(2 downto 0));
-               end if;
-
-               if (tileinfo(10) = '1') then -- hoz flip
-                  if (hicolor = '0') then
-                     pixeladdr := pixeladdr_base + (3 - pixel_x_byte);
-                  else
-                     pixeladdr := pixeladdr_base + (7 - pixel_x_byte);
-                  end if;
-               else
-                  pixeladdr := pixeladdr_base + pixel_x_byte;
-               end if;
-
+               -- The byte in the row and the row in the tile never overlap, so
+               -- the offset in the tile is put together from their bits and
+               -- added once. A flip turns the bits over (3 - x, 7 - x, 7 - y).
                if (tileinfo(11) = '1') then -- vert flip
-                  y_tile_row := to_unsigned(7, 3) - y_scrolled_u(2 downto 0);
+                  y_tile_row := not y_scrolled_u(2 downto 0);
                else
                   y_tile_row := y_scrolled_u(2 downto 0);
                end if;
                if (hicolor = '0') then
-                  pixeladdr := pixeladdr + to_integer(shift_left(resize(y_tile_row, 6), 2));
+                  pixel_x_bits := '0' & x_scrolled_u(2 downto 1);
+                  if (tileinfo(10) = '1') then -- hoz flip
+                     pixel_x_bits(1 downto 0) := not pixel_x_bits(1 downto 0);
+                  end if;
+                  tile_offset := '0' & y_tile_row & pixel_x_bits(1 downto 0);
                else
-                  pixeladdr := pixeladdr + to_integer(shift_left(resize(y_tile_row, 6), 3));
+                  pixel_x_bits := x_scrolled_u(2 downto 0);
+                  if (tileinfo(10) = '1') then -- hoz flip
+                     pixel_x_bits := not pixel_x_bits;
+                  end if;
+                  tile_offset := y_tile_row & pixel_x_bits;
                end if;
+               pixeladdr := pixeladdr_base + to_integer(tile_offset);
 
                VRAM_byteaddr <= to_unsigned(pixeladdr, VRAM_byteaddr'length);
                vramfetch     <= WAITREAD_COLOR;

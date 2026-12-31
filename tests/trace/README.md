@@ -15,6 +15,7 @@ rewrite.
 | `tb_dma_trace.vhd` | `gba_dma` with its four `gba_dma_module` | one adder for each address instead of four |
 | `tb_timer_trace.vhd` | `gba_timer` with its four `gba_timer_module` | one adder for each counter |
 | `tb_cpu_trace.vhd` | `gba_cpu` | one adder in the ALU, one for the address of a transfer, one register read for two uses |
+| `tb_mode0_trace.vhd` | `gba_drawer_mode0` | the offset of a pixel in its tile put together from bits and added once |
 
 Run them with `python3 tests/trace/run.py`. They take about two minutes on four cores.
 
