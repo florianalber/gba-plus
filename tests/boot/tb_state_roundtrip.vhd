@@ -1,17 +1,20 @@
 -- Takes and loads states of the whole GBA core while the program in state_program
 -- runs. That program depends on everything a Memory or a rewind step has to bring
 -- back: the registers of all CPU modes, timers, interrupts, DMA and Halt. Checks:
---   * restart: after Reset Core the program writes the same sums as after the first start
 --   * round trip: state A is taken in an interrupt handler, state B some rounds later
 --     on a mark of the program. A is loaded, the program reaches the mark again, and
 --     the state taken there equals B in every bit (registers and memories)
 --   * every bit: a state with made-up values in all CPU, DMA and timer registers
 --     reads back unchanged after it was loaded and taken again
+--   * Reset Core while a state is loaded: the game starts again and the program
+--     writes the same sums as after the first start
+-- SPEED selects 1x or one of the fast forward speeds; the results must not depend on it.
 -- The states are taken as rewind takes them: the large WRam is not written by the
 -- core. The bench keeps it and puts it into the state, as rewind_ctrl serves it.
 library IEEE; use IEEE.std_logic_1164.all; use IEEE.numeric_std.all; use std.textio.all;
 entity tb_state_roundtrip is
   generic (ROMFILE : string := "rom.hex";
+           SPEED   : integer := 1;        -- 1 = 1x, 0 = 0.5x, 2 = 2x, 3 = 3x (as FF Speed in the menu)
            DUMP    : string := "");       -- prefix for files with the states, to compare two versions of the core
 end;
 architecture sim of tb_state_roundtrip is
@@ -49,6 +52,9 @@ architecture sim of tb_state_roundtrip is
 
   signal clk : std_logic := '0';
   signal on_i, load, save, busy : std_logic := '0';
+  signal lock : std_logic;
+  signal ff_speed : std_logic_vector(1 downto 0);
+  signal forget_sums : boolean := false;
   signal done : boolean := false;
   signal rd_ena, rd_done : std_logic := '0';
   signal rd_addr : std_logic_vector(24 downto 0);
@@ -67,11 +73,13 @@ architecture sim of tb_state_roundtrip is
   signal sums : words(1 to ROUNDS) := (others => x"00000000");
 begin
   clk <= not clk after 5 ns when not done;
+  lock     <= '1' when SPEED = 1 else '0';
+  ff_speed <= "00" when SPEED = 0 else "01" when SPEED = 2 else "10";
   dut : entity work.gba_top
     generic map (0, 131072, 0, 0, 0, '0', '0')
     port map (
-      clk100 => clk, GBA_on => on_i, GBA_lockspeed => '1', GBA_stable_ff_video => '1', GBA_cputurbo => '0',
-      GBA_flash_1m => '0', CyclePrecalc => x"0064", Underclock => "00", MaxPakAddr => (others => '1'),
+      clk100 => clk, GBA_on => on_i, GBA_lockspeed => lock, GBA_ff_speed => ff_speed,
+      GBA_stable_ff_video => '1', GBA_cputurbo => '0', GBA_flash_1m => '0', CyclePrecalc => x"0064", Underclock => "00", MaxPakAddr => (others => '1'),
       SramFlashEnable => '1', memory_remap => '0', increaseSSHeaderCount => '0', save_state => save,
       load_state => load, rewind_mode => '1', maxpixels => '0', specialmodule => '0', savestate_number => 0,
       RTC_timestampNew => '0', RTC_timestampIn => (others => '0'), RTC_timestampSaved => (others => '0'),
@@ -116,6 +124,7 @@ begin
       b_done   <= b_ena;
       mark_wr  <= '0';
       mark2_wr <= '0';
+      if forget_sums then sums <= (others => x"00000000"); end if;
       if b_ena = '1' then
         assert b_adr(17) = '1' report "FAIL: save memory touched" severity failure;
         a := to_integer(unsigned(b_adr(15 downto 0)));
@@ -215,6 +224,22 @@ begin
       wait until rising_edge(clk) and mark_wr = '1' and mark = n for 60 ms;
       assert mark_wr = '1' and mark = n report "FAIL: program did not reach round " & integer'image(n) severity failure;
     end;
+    -- switch the core off and on as Reset Core does; the program must give the sums of the first start
+    procedure restart(what : string) is
+    begin
+      on_i <= '0';
+      forget_sums <= true;
+      wait for 100 us;
+      forget_sums <= false;
+      on_i <= '1';
+      wait_mark(ROUNDS + 1);
+      for i in 1 to ROUNDS loop
+        assert sums(i) = first_sums(i)
+          report "FAIL: " & what & ": round " & integer'image(i) & " gives " & to_hstring(sums(i)) &
+                 ", after the first start " & to_hstring(first_sums(i)) severity failure;
+      end loop;
+      report what & ": same sums as after the first start, at " & time'image(now);
+    end;
     procedure write_state(name : string; s : state_t) is
       variable l : line;
     begin
@@ -233,17 +258,8 @@ begin
     wait_mark(ROUNDS + 1);
     first_sums := sums;
     report "first start: round " & integer'image(ROUNDS) & " sum " & to_hstring(sums(ROUNDS)) & " at " & time'image(now);
+    assert first_sums(ROUNDS) /= x"00000000" report "FAIL: the program wrote no sums" severity failure;
 
-    -- restart
-    on_i <= '0';
-    wait for 20 us;
-    on_i <= '1';
-    wait_mark(ROUNDS + 1);
-    for i in 1 to ROUNDS loop
-      assert sums(i) = first_sums(i)
-        report "FAIL: after the restart round " & integer'image(i) & " gives " & to_hstring(sums(i)) &
-               ", after the first start " & to_hstring(first_sums(i)) severity failure;
-    end loop;
 
     -- round trip
     wait until rising_edge(clk) and mark2_wr = '1' and mark2 > 3 for 20 ms;
@@ -307,6 +323,19 @@ begin
       end if;
     end loop;
     assert bad = 0 report "FAIL: " & integer'image(bad) & " internal registers did not keep their value" severity failure;
+
+    -- Reset Core in the middle of a load. The entry with the first internal registers
+    -- is read when the reset is already held for the register writes.
+    ss := sa;
+    load <= '1';
+    wait until busy = '1' for 2 ms;
+    load <= '0';
+    wait until rising_edge(clk) and ss_ena = '1' and ss_rnw = '1' and unsigned(ss_adr) = 2 for 40 ms;
+    assert ss_ena = '1' and unsigned(ss_adr) = 2 report "FAIL: load did not read the internal registers" severity failure;
+    for i in 1 to 9 loop
+      wait until rising_edge(clk);
+    end loop;
+    restart("reset during a load");
 
     report "PASS state round trip";
     done <= true;

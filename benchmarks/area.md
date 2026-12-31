@@ -40,7 +40,9 @@ Synthesis" what Quartus dropped or merged.
 **The estimate of the synthesis does not predict the fit.** The device is 98 %
 full. `quartus_map` prints "Estimate of Logic utilization (ALMs needed)", which
 was 17,419 for v0.5.0 while the fit needed 18,139. Fewer LUTs alone did not
-lower the fitted number (see "Area synthesis" below), fewer registers did.
+lower the fitted number (see "Area synthesis" below). Fewer registers did, and
+by more than the estimate said: PR 43 was estimated at −431 ALMs and fitted
+with −598.
 
 ## v0.5.0 (commit 10bd30a)
 
@@ -127,10 +129,30 @@ Synthesis, 10bd30a against db5f120:
 | `gba_dma`, registers | 1,511 | 1,179 |
 | `gba_timer`, registers | 415 | 299 |
 
+Fit, db5f120 (run 52977525745), 35,887 logic cells (−1,879):
+
+| Seed | ALMs | Setup | Hold | Timing |
+|---|---|---|---|---|
+| 1 | 17,150 | +0.088 | +0.016 | met |
+| 2 | 17,633 | +0.086 | +0.034 | met |
+| 3 | 17,229 | +0.088 | +0.118 | met |
+| 4 | 17,203 | −1.046 | +0.074 | failed |
+| 10 | 17,541 | +0.462 | +0.050 | met |
+| 12 | 17,728 | +0.127 | +0.086 | met |
+
+Seed 10, the seed of the releases: 18,139 to **17,541 ALMs** (−598). The
+average of the six seeds falls from 18,110 to 17,414 (−696). Setup slack of
+`sys_pll` with seed 10 rises from +0.208 to +0.637 ns (the +0.462 in the table
+is the PSRAM output path), hold slack falls from +0.119 to +0.050 ns. The
+SDRAM margins of seed 10 stay where they were (read setup 0.637 against 0.599,
+read hold 1.318 against 1.333, write setup 2.805 against 2.764, write hold
+2.503 against 2.504).
+
 With this change synthesis merges the 16 output-enable registers of the SDRAM
 data pins into one (`sdram_pocket` 455 to 440 registers). The pins carry
-`FAST_OUTPUT_ENABLE_REGISTER`, so the fitter gives every pin its own register
-again; check the SDRAM margins of a fit when this area changes.
+`FAST_OUTPUT_ENABLE_REGISTER` and the fitter gives every pin its own register
+again: it reports 323 register duplicates instead of 308, and the write
+margins above did not move. Check both when this area changes.
 
 `tests/boot/tb_state_roundtrip.vhd` wrote the same four states (49,570 entries
 of 64 bits each) with the core before and after the change.
