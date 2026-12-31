@@ -214,7 +214,8 @@ The behaviour did not change: for 5,000 random sequences of writes, resets and
 ticks the old and the new module gave the same outputs in every clock, counted
 from the end of the catch-up (`tests/rtc/tb_rtc_trace.vhd`; `run.py` keeps the
 hashes of 24 of them). Only the catch-up takes a different number of clocks:
-two per day, hour, minute and second that passed, 0.1 ms for a year.
+two per day, hour, minute and second that passed, at most 1 ms (for the 136
+years that fit into the 32 bit timestamp).
 
 ## Other cores
 
