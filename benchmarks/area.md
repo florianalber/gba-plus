@@ -485,6 +485,22 @@ Synthesis on the tree with the CPU change:
 The registers of the module are the same; bits 17 and 18 of `pixeladdr_base`
 were removed before as stuck at 0 and are removed now as unused.
 
+The sweep:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,038 | +0.087 | +0.119 | 0.087 | met |
+| 2 | 16,073 | +0.086 | +0.117 | 0.086 | met |
+| 3 | 16,073 | +0.088 | +0.101 | 0.088 | met |
+| 4 | 16,016 | −0.739 | +0.119 | 0.645 | failed |
+| 10 | 16,068 | +0.198 | +0.046 | 0.599 | met |
+| 12 | 16,039 | +0.248 | +0.089 | 0.648 | met |
+
+The average falls from 16,245 to 16,051 ALMs, eight times what the estimate of
+the synthesis said. Seed 10, the build seed, passes with 0.046 ns of hold; the
+build moves to **seed 12**, which has more of both: 16,311 to **16,039 ALMs**,
+setup +0.248 ns (the output `cram0_lb_n`), hold +0.089 ns.
+
 No other test draws a picture: the tests of the whole core replace the GPU,
 and `tests/video` checks the video adapter. `tests/trace/tb_mode0_trace.vhd`
 is the guard. It draws lines with every setting of a background, scroll
@@ -526,4 +542,4 @@ Estimates from reading the code and the table above, not measured.
 | Rest of the savestate copies | 136 registers | Same change as PR 43 for the smaller registers (GPU position, sound, GPIO). | Low, small gain. |
 | `save_snapshot` | 506 LUTs | Two CRC32 units; one could serve both checks in turn. | Medium: guards cartridge saves. |
 | `screen_overlay` | about 80 LUTs | A divider and a modulo for the layout; constants or a counter would do. | Low. |
-| CPU registers of the other modes | 864 registers plus multiplexers | Keep the banked registers in RAM. | High: every mode switch changes. |
+| CPU registers of the other modes | 27 words: 1,345 LUTs and 892 registers with their multiplexers | Measured as an upper limit: with the banked registers left out, synthesis of the tree with the tile drawer change goes from 23,230 to 21,885 LUTs, from 19,020 to 18,128 registers, and the estimate from 15,749 to 14,810 ALMs. The LUTs are the multiplexers that swap them into `regs` and the selectors that read them for a savestate. Idea: a LUT RAM for each of r13, r14 and the SPSR, with a word for each mode. A mode switch stays one clock (write the word of the old mode, read the one of the new mode). The reset already writes every word, one per clock. Open: the transfers that read and write the user registers from another mode, the savestate reads, which need the read port while the CPU stands still, and the timing of a LUT RAM, which writes on the falling edge. Guess: 500 to 700 ALMs. | High: every interrupt switches the mode. `tb_cpu_trace` reads these words while the CPU runs and would have to read them only while it stands still. |
