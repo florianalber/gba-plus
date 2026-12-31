@@ -57,7 +57,7 @@ architecture arch of gba_timer_module is
    signal timer_on_next    : std_logic := '0';
    
    -- savestate
-   signal SAVESTATE_TIMER      : std_logic_vector(29 downto 0);
+   signal ss_load_timer        : std_logic; -- no second register for a load, see eProcRegLoad_gba
    signal SAVESTATE_TIMER_BACK : std_logic_vector(29 downto 0);
    
    
@@ -68,7 +68,7 @@ begin
    SAVESTATE_TIMER_BACK(18 downto 2)  <= std_logic_vector(counter);        
    SAVESTATE_TIMER_BACK(29 downto 19) <= std_logic_vector(prescalecounter);
 
-   iSAVESTATE_TIMER : entity work.eProcReg_gba generic map (REG_SAVESTATE_TIMER, index) port map (clk100, savestate_bus, SAVESTATE_TIMER_BACK, SAVESTATE_TIMER);
+   iSAVESTATE_TIMER : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_TIMER, index) port map (clk100, savestate_bus, SAVESTATE_TIMER_BACK, ss_load_timer);
 
 
    iL_Counter_Reload   : entity work.eProcReg_gba generic map ( Reg_L                  ) port map  (clk100, gb_bus, counter_readback   , L_Counter_Reload  );  
@@ -88,10 +88,13 @@ begin
 
          if (reset = '1') then
       
-            timer_on         <= SAVESTATE_TIMER(0);
-            timer_on_next    <= SAVESTATE_TIMER(1);
-            counter          <= unsigned(SAVESTATE_TIMER(18 downto 2));
-            prescalecounter  <= unsigned(SAVESTATE_TIMER(29 downto 19));
+            -- the reset is held while gba_savestates writes the register
+            if (ss_load_timer = '1') then
+               timer_on         <= savestate_bus.Din(0);
+               timer_on_next    <= savestate_bus.Din(1);
+               counter          <= unsigned(savestate_bus.Din(18 downto 2));
+               prescalecounter  <= unsigned(savestate_bus.Din(29 downto 19));
+            end if;
       
          elsif (gb_on = '1') then
          

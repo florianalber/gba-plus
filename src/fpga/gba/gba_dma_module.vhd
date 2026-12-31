@@ -120,9 +120,10 @@ architecture arch of gba_dma_module is
    signal state : tstate := IDLE;
 
    -- savestate
-   signal SAVESTATE_DMASOURCE     : std_logic_vector(27 downto 0);
-   signal SAVESTATE_DMATARGET     : std_logic_vector(27 downto 0);
-   signal SAVESTATE_DMAMIXED      : std_logic_vector(30 downto 0);
+   -- no second register for a load: written over the savestate bus while the reset is held
+   signal ss_load_source          : std_logic;
+   signal ss_load_target          : std_logic;
+   signal ss_load_mixed           : std_logic;
    signal SAVESTATE_DMAMIXED_BACK : std_logic_vector(30 downto 0); 
    
    
@@ -147,9 +148,9 @@ begin
    dma_eepromcount <= fullcount;
    
    -- save state
-   iSAVESTATE_DMASOURCE : entity work.eProcReg_gba generic map (REG_SAVESTATE_DMASOURCE, index) port map (clk100, savestate_bus, std_logic_vector(addr_source) , SAVESTATE_DMASOURCE);
-   iSAVESTATE_DMATARGET : entity work.eProcReg_gba generic map (REG_SAVESTATE_DMATARGET, index) port map (clk100, savestate_bus, std_logic_vector(addr_target) , SAVESTATE_DMATARGET);
-   iSAVESTATE_DMAMIXED  : entity work.eProcReg_gba generic map (REG_SAVESTATE_DMAMIXED , index) port map (clk100, savestate_bus,       SAVESTATE_DMAMIXED_BACK , SAVESTATE_DMAMIXED );
+   iSAVESTATE_DMASOURCE : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_DMASOURCE, index) port map (clk100, savestate_bus, std_logic_vector(addr_source) , ss_load_source);
+   iSAVESTATE_DMATARGET : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_DMATARGET, index) port map (clk100, savestate_bus, std_logic_vector(addr_target) , ss_load_target);
+   iSAVESTATE_DMAMIXED  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_DMAMIXED , index) port map (clk100, savestate_bus,       SAVESTATE_DMAMIXED_BACK , ss_load_mixed );
    
    SAVESTATE_DMAMIXED_BACK(16 downto 0)  <= std_logic_vector(count);
    SAVESTATE_DMAMIXED_BACK(17 downto 17) <= Enable;            
@@ -186,20 +187,27 @@ begin
          dma_cycles_adrup <= (others => '0');
          
          if (reset = '1') then
-            addr_source        <= unsigned(SAVESTATE_DMASOURCE);
-            addr_target        <= unsigned(SAVESTATE_DMATARGET);
-            count              <= unsigned(SAVESTATE_DMAMIXED(16 downto 0));
-            
-            Enable             <= SAVESTATE_DMAMIXED(17 downto 17);
-            running            <= SAVESTATE_DMAMIXED(18);
-            waiting            <= SAVESTATE_DMAMIXED(19);
-            first              <= SAVESTATE_DMAMIXED(20);
-            dest_Addr_Control  <= to_integer(unsigned(SAVESTATE_DMAMIXED(22 downto 21)));
-            source_Adr_Control <= to_integer(unsigned(SAVESTATE_DMAMIXED(24 downto 23)));
-            Start_Timing       <= to_integer(unsigned(SAVESTATE_DMAMIXED(26 downto 25)));
-            Repeat             <= SAVESTATE_DMAMIXED(27);
-            Transfer_Type_DW   <= SAVESTATE_DMAMIXED(28);
-            dmaon              <= SAVESTATE_DMAMIXED(30);
+            -- the reset is held while gba_savestates writes the registers
+            if (ss_load_source = '1') then
+               addr_source        <= unsigned(savestate_bus.Din(27 downto 0));
+            end if;
+            if (ss_load_target = '1') then
+               addr_target        <= unsigned(savestate_bus.Din(27 downto 0));
+            end if;
+            if (ss_load_mixed = '1') then
+               count              <= unsigned(savestate_bus.Din(16 downto 0));
+               
+               Enable             <= savestate_bus.Din(17 downto 17);
+               running            <= savestate_bus.Din(18);
+               waiting            <= savestate_bus.Din(19);
+               first              <= savestate_bus.Din(20);
+               dest_Addr_Control  <= to_integer(unsigned(savestate_bus.Din(22 downto 21)));
+               source_Adr_Control <= to_integer(unsigned(savestate_bus.Din(24 downto 23)));
+               Start_Timing       <= to_integer(unsigned(savestate_bus.Din(26 downto 25)));
+               Repeat             <= savestate_bus.Din(27);
+               Transfer_Type_DW   <= savestate_bus.Din(28);
+               dmaon              <= savestate_bus.Din(30);
+            end if;
          
             waitTicks          <= 0;
             state              <= IDLE;

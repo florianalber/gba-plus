@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Check the start of a game: the BIOS is skipped, the CPU gets the state the BIOS
 would hand over, RAM is cleared, and nothing depends on the clocks before the start.
-Also check that a Memory knows its Game Pak while sound plays."""
+Also check that a Memory knows its Game Pak while sound plays, and that a state
+which is loaded brings back all the CPU, DMA and timer registers and the memories
+(tb_state_roundtrip with the program in state_program, at 1x and at 3x fast forward)."""
 
 from __future__ import annotations
 
@@ -29,9 +31,10 @@ end architecture;
 """
 
 
-def simulate(ghdl: str, work: str, top: str, stop: str) -> bool:
+def simulate(ghdl: str, work: str, run: tuple[str, ...]) -> bool:
+    top, stop, *generics = run
     result = subprocess.run(
-        [ghdl, "-r", *FLAGS, top, "--ieee-asserts=disable", f"--stop-time={stop}"],
+        [ghdl, "-r", *FLAGS, top, *generics, "--ieee-asserts=disable", f"--stop-time={stop}"],
         cwd=work, capture_output=True, text=True)
     output = result.stdout + result.stderr
     print(output, end="")
@@ -60,20 +63,23 @@ def main() -> int:
         ghdl("-i", *FLAGS, "--work=MEM", *map(str, memories), str(here / "sim_ram_byteenable.vhd"))
         ghdl("-i", *FLAGS, *map(str, core), str(stub),
              str(here / "tb_boot_skip.vhd"), str(here / "tb_boot_core.vhd"),
-             str(here / "tb_cart_state.vhd"))
-        benches = {"tb_boot_skip": "50ms", "tb_boot_core": "200ms", "tb_cart_state": "200ms"}
-        for top in benches:
+             str(here / "tb_cart_state.vhd"), str(here / "tb_state_roundtrip.vhd"))
+        shutil.copy(here / "state_program/rom.hex", work)
+        # bench, stop time, generics
+        runs = [("tb_boot_skip", "50ms"), ("tb_boot_core", "200ms"), ("tb_cart_state", "200ms"),
+                ("tb_state_roundtrip", "400ms"), ("tb_state_roundtrip", "400ms", "-gSPEED=3")]
+        for top in dict.fromkeys(run[0] for run in runs):
             try:
                 ghdl("-m", *FLAGS, top)
             except subprocess.CalledProcessError:
                 subprocess.run([args.ghdl, "-m", *FLAGS, top], cwd=work)
                 return 1
-        # Each bench takes minutes on one CPU core, so they run side by side.
+        # Each run takes minutes on one CPU core, so they run side by side.
         with ThreadPoolExecutor() as pool:
-            passed = list(pool.map(lambda bench: simulate(args.ghdl, work, *bench), benches.items()))
-        for top, ok in zip(benches, passed):
+            passed = list(pool.map(lambda run: simulate(args.ghdl, work, run), runs))
+        for run, ok in zip(runs, passed):
             if not ok:
-                print(f"boot test FAILED ({top})")
+                print(f"boot test FAILED ({' '.join(run)})")
         if not all(passed):
             return 1
     print("boot tests passed")

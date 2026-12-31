@@ -575,39 +575,38 @@ architecture arch of gba_cpu is
    signal msr_thumb_will_change : std_logic := '0';
    
    -- savestates
-   signal SAVESTATE_PC : std_logic_vector(31 downto 0) := (others => '0');
-   
-   type t_regs_slv is array(0 to 17) of std_logic_vector(31 downto 0);
-   signal SAVESTATE_REGS : t_regs_slv := (others => (others => '0'));
-   
-   signal SAVESTATE_REGS_0_8  : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_0_9  : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_0_10 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_0_11 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_0_12 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_0_13 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_0_14 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_1_8  : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_1_9  : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_1_10 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_1_11 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_1_12 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_1_13 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_1_14 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_1_17 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_2_13 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_2_14 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_2_17 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_3_13 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_3_14 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_3_17 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_4_13 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_4_14 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_4_17 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_5_13 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_5_14 : std_logic_vector(31 downto 0) := (others => '0');
-   signal SAVESTATE_REGS_5_17 : std_logic_vector(31 downto 0) := (others => '0');
-   
+   -- PC, regs and the banked regs have no second register for a load: gba_savestates
+   -- writes them over the savestate bus while it holds the reset (eProcRegLoad_gba)
+   signal ss_load_PC   : std_logic;
+   signal ss_load_regs : std_logic_vector(0 to 17);
+   signal ss_load_0_8  : std_logic;
+   signal ss_load_0_9  : std_logic;
+   signal ss_load_0_10 : std_logic;
+   signal ss_load_0_11 : std_logic;
+   signal ss_load_0_12 : std_logic;
+   signal ss_load_0_13 : std_logic;
+   signal ss_load_0_14 : std_logic;
+   signal ss_load_1_8  : std_logic;
+   signal ss_load_1_9  : std_logic;
+   signal ss_load_1_10 : std_logic;
+   signal ss_load_1_11 : std_logic;
+   signal ss_load_1_12 : std_logic;
+   signal ss_load_1_13 : std_logic;
+   signal ss_load_1_14 : std_logic;
+   signal ss_load_1_17 : std_logic;
+   signal ss_load_2_13 : std_logic;
+   signal ss_load_2_14 : std_logic;
+   signal ss_load_2_17 : std_logic;
+   signal ss_load_3_13 : std_logic;
+   signal ss_load_3_14 : std_logic;
+   signal ss_load_3_17 : std_logic;
+   signal ss_load_4_13 : std_logic;
+   signal ss_load_4_14 : std_logic;
+   signal ss_load_4_17 : std_logic;
+   signal ss_load_5_13 : std_logic;
+   signal ss_load_5_14 : std_logic;
+   signal ss_load_5_17 : std_logic;
+
    signal SAVESTATE_HALT            : std_logic;
    signal SAVESTATE_Flag_Zero       : std_logic;
    signal SAVESTATE_Flag_Carry      : std_logic;
@@ -637,38 +636,38 @@ begin
    debug_cpu_mixed(31 downto 12) <= (others => '0');
    
    -- savestates
-   iSAVESTATE_PC : entity work.eProcReg_gba generic map (REG_SAVESTATE_PC ) port map (clk100, savestate_bus, std_logic_vector(new_pc) , SAVESTATE_PC);
+   iSAVESTATE_PC : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_PC ) port map (clk100, savestate_bus, std_logic_vector(new_pc) , ss_load_PC);
    gSAVESTATE_REGS : for i in 0 to 17 generate
    begin
-      iSAVESTATE_REGS : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS, i) port map (clk100, savestate_bus, std_logic_vector(regs(i)) , SAVESTATE_REGS(i));
+      iSAVESTATE_REGS : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS, i) port map (clk100, savestate_bus, std_logic_vector(regs(i)) , ss_load_regs(i));
    end generate;
-   iSAVESTATE_REGS_0_8  : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_0_8 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_8 ) , SAVESTATE_REGS_0_8 );
-   iSAVESTATE_REGS_0_9  : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_0_9 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_9 ) , SAVESTATE_REGS_0_9 );
-   iSAVESTATE_REGS_0_10 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_0_10) port map (clk100, savestate_bus, std_logic_vector(regs_0_10) , SAVESTATE_REGS_0_10);
-   iSAVESTATE_REGS_0_11 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_0_11) port map (clk100, savestate_bus, std_logic_vector(regs_0_11) , SAVESTATE_REGS_0_11);
-   iSAVESTATE_REGS_0_12 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_0_12) port map (clk100, savestate_bus, std_logic_vector(regs_0_12) , SAVESTATE_REGS_0_12);
-   iSAVESTATE_REGS_0_13 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_0_13) port map (clk100, savestate_bus, std_logic_vector(regs_0_13) , SAVESTATE_REGS_0_13);
-   iSAVESTATE_REGS_0_14 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_0_14) port map (clk100, savestate_bus, std_logic_vector(regs_0_14) , SAVESTATE_REGS_0_14);
-   iSAVESTATE_REGS_1_8  : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_1_8 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_8 ) , SAVESTATE_REGS_1_8 );
-   iSAVESTATE_REGS_1_9  : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_1_9 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_9 ) , SAVESTATE_REGS_1_9 );
-   iSAVESTATE_REGS_1_10 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_1_10) port map (clk100, savestate_bus, std_logic_vector(regs_1_10) , SAVESTATE_REGS_1_10);
-   iSAVESTATE_REGS_1_11 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_1_11) port map (clk100, savestate_bus, std_logic_vector(regs_1_11) , SAVESTATE_REGS_1_11);
-   iSAVESTATE_REGS_1_12 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_1_12) port map (clk100, savestate_bus, std_logic_vector(regs_1_12) , SAVESTATE_REGS_1_12);
-   iSAVESTATE_REGS_1_13 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_1_13) port map (clk100, savestate_bus, std_logic_vector(regs_1_13) , SAVESTATE_REGS_1_13);
-   iSAVESTATE_REGS_1_14 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_1_14) port map (clk100, savestate_bus, std_logic_vector(regs_1_14) , SAVESTATE_REGS_1_14);
-   iSAVESTATE_REGS_1_17 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_1_17) port map (clk100, savestate_bus, std_logic_vector(regs_1_17) , SAVESTATE_REGS_1_17);
-   iSAVESTATE_REGS_2_13 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_2_13) port map (clk100, savestate_bus, std_logic_vector(regs_2_13) , SAVESTATE_REGS_2_13);
-   iSAVESTATE_REGS_2_14 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_2_14) port map (clk100, savestate_bus, std_logic_vector(regs_2_14) , SAVESTATE_REGS_2_14);
-   iSAVESTATE_REGS_2_17 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_2_17) port map (clk100, savestate_bus, std_logic_vector(regs_2_17) , SAVESTATE_REGS_2_17);
-   iSAVESTATE_REGS_3_13 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_3_13) port map (clk100, savestate_bus, std_logic_vector(regs_3_13) , SAVESTATE_REGS_3_13);
-   iSAVESTATE_REGS_3_14 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_3_14) port map (clk100, savestate_bus, std_logic_vector(regs_3_14) , SAVESTATE_REGS_3_14);
-   iSAVESTATE_REGS_3_17 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_3_17) port map (clk100, savestate_bus, std_logic_vector(regs_3_17) , SAVESTATE_REGS_3_17);
-   iSAVESTATE_REGS_4_13 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_4_13) port map (clk100, savestate_bus, std_logic_vector(regs_4_13) , SAVESTATE_REGS_4_13);
-   iSAVESTATE_REGS_4_14 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_4_14) port map (clk100, savestate_bus, std_logic_vector(regs_4_14) , SAVESTATE_REGS_4_14);
-   iSAVESTATE_REGS_4_17 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_4_17) port map (clk100, savestate_bus, std_logic_vector(regs_4_17) , SAVESTATE_REGS_4_17);
-   iSAVESTATE_REGS_5_13 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_5_13) port map (clk100, savestate_bus, std_logic_vector(regs_5_13) , SAVESTATE_REGS_5_13);
-   iSAVESTATE_REGS_5_14 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_5_14) port map (clk100, savestate_bus, std_logic_vector(regs_5_14) , SAVESTATE_REGS_5_14);
-   iSAVESTATE_REGS_5_17 : entity work.eProcReg_gba generic map (REG_SAVESTATE_REGS_5_17) port map (clk100, savestate_bus, std_logic_vector(regs_5_17) , SAVESTATE_REGS_5_17);
+   iSAVESTATE_REGS_0_8   : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_8  ) port map (clk100, savestate_bus, std_logic_vector(regs_0_8  ) , ss_load_0_8  );
+   iSAVESTATE_REGS_0_9   : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_9  ) port map (clk100, savestate_bus, std_logic_vector(regs_0_9  ) , ss_load_0_9  );
+   iSAVESTATE_REGS_0_10  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_10 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_10 ) , ss_load_0_10 );
+   iSAVESTATE_REGS_0_11  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_11 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_11 ) , ss_load_0_11 );
+   iSAVESTATE_REGS_0_12  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_12 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_12 ) , ss_load_0_12 );
+   iSAVESTATE_REGS_0_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_13 ) , ss_load_0_13 );
+   iSAVESTATE_REGS_0_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_14 ) , ss_load_0_14 );
+   iSAVESTATE_REGS_1_8   : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_8  ) port map (clk100, savestate_bus, std_logic_vector(regs_1_8  ) , ss_load_1_8  );
+   iSAVESTATE_REGS_1_9   : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_9  ) port map (clk100, savestate_bus, std_logic_vector(regs_1_9  ) , ss_load_1_9  );
+   iSAVESTATE_REGS_1_10  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_10 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_10 ) , ss_load_1_10 );
+   iSAVESTATE_REGS_1_11  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_11 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_11 ) , ss_load_1_11 );
+   iSAVESTATE_REGS_1_12  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_12 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_12 ) , ss_load_1_12 );
+   iSAVESTATE_REGS_1_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_13 ) , ss_load_1_13 );
+   iSAVESTATE_REGS_1_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_14 ) , ss_load_1_14 );
+   iSAVESTATE_REGS_1_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_17 ) , ss_load_1_17 );
+   iSAVESTATE_REGS_2_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_2_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_2_13 ) , ss_load_2_13 );
+   iSAVESTATE_REGS_2_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_2_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_2_14 ) , ss_load_2_14 );
+   iSAVESTATE_REGS_2_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_2_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_2_17 ) , ss_load_2_17 );
+   iSAVESTATE_REGS_3_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_3_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_3_13 ) , ss_load_3_13 );
+   iSAVESTATE_REGS_3_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_3_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_3_14 ) , ss_load_3_14 );
+   iSAVESTATE_REGS_3_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_3_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_3_17 ) , ss_load_3_17 );
+   iSAVESTATE_REGS_4_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_4_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_4_13 ) , ss_load_4_13 );
+   iSAVESTATE_REGS_4_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_4_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_4_14 ) , ss_load_4_14 );
+   iSAVESTATE_REGS_4_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_4_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_4_17 ) , ss_load_4_17 );
+   iSAVESTATE_REGS_5_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_5_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_5_13 ) , ss_load_5_13 );
+   iSAVESTATE_REGS_5_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_5_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_5_14 ) , ss_load_5_14 );
+   iSAVESTATE_REGS_5_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_5_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_5_17 ) , ss_load_5_17 );
    
    iSAVESTATE_CPUMIXED  : entity work.eProcReg_gba generic map (REG_SAVESTATE_CPUMIXED)  port map (clk100, savestate_bus, SAVESTATE_mixed_out , SAVESTATE_mixed_in);
    
@@ -722,39 +721,40 @@ begin
             
             -- ############# arm
             
+            -- the reset is held while gba_savestates writes the registers, one per clock
             for i in 0 to 17 loop 
-               regs(i) <= unsigned(SAVESTATE_REGS(i));
+               if (ss_load_regs(i) = '1') then regs(i) <= unsigned(savestate_bus.Din); end if;
             end loop;
             
-            regs_0_8  <= unsigned(SAVESTATE_REGS_0_8 );
-            regs_0_9  <= unsigned(SAVESTATE_REGS_0_9 );
-            regs_0_10 <= unsigned(SAVESTATE_REGS_0_10);
-            regs_0_11 <= unsigned(SAVESTATE_REGS_0_11);
-            regs_0_12 <= unsigned(SAVESTATE_REGS_0_12);
-            regs_0_13 <= unsigned(SAVESTATE_REGS_0_13);
-            regs_0_14 <= unsigned(SAVESTATE_REGS_0_14);
-            regs_1_8  <= unsigned(SAVESTATE_REGS_1_8 );
-            regs_1_9  <= unsigned(SAVESTATE_REGS_1_9 );
-            regs_1_10 <= unsigned(SAVESTATE_REGS_1_10);
-            regs_1_11 <= unsigned(SAVESTATE_REGS_1_11);
-            regs_1_12 <= unsigned(SAVESTATE_REGS_1_12);
-            regs_1_13 <= unsigned(SAVESTATE_REGS_1_13);
-            regs_1_14 <= unsigned(SAVESTATE_REGS_1_14);
-            regs_1_17 <= unsigned(SAVESTATE_REGS_1_17);
-            regs_2_13 <= unsigned(SAVESTATE_REGS_2_13);
-            regs_2_14 <= unsigned(SAVESTATE_REGS_2_14);
-            regs_2_17 <= unsigned(SAVESTATE_REGS_2_17);
-            regs_3_13 <= unsigned(SAVESTATE_REGS_3_13);
-            regs_3_14 <= unsigned(SAVESTATE_REGS_3_14);
-            regs_3_17 <= unsigned(SAVESTATE_REGS_3_17);
-            regs_4_13 <= unsigned(SAVESTATE_REGS_4_13);
-            regs_4_14 <= unsigned(SAVESTATE_REGS_4_14);
-            regs_4_17 <= unsigned(SAVESTATE_REGS_4_17);
-            regs_5_13 <= unsigned(SAVESTATE_REGS_5_13);
-            regs_5_14 <= unsigned(SAVESTATE_REGS_5_14);
-            regs_5_17 <= unsigned(SAVESTATE_REGS_5_17);
+            if (ss_load_0_8   = '1') then regs_0_8   <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_0_9   = '1') then regs_0_9   <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_0_10  = '1') then regs_0_10  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_0_11  = '1') then regs_0_11  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_0_12  = '1') then regs_0_12  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_0_13  = '1') then regs_0_13  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_0_14  = '1') then regs_0_14  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_1_8   = '1') then regs_1_8   <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_1_9   = '1') then regs_1_9   <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_1_10  = '1') then regs_1_10  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_1_11  = '1') then regs_1_11  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_1_12  = '1') then regs_1_12  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_1_13  = '1') then regs_1_13  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_1_14  = '1') then regs_1_14  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_1_17  = '1') then regs_1_17  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_2_13  = '1') then regs_2_13  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_2_14  = '1') then regs_2_14  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_2_17  = '1') then regs_2_17  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_3_13  = '1') then regs_3_13  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_3_14  = '1') then regs_3_14  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_3_17  = '1') then regs_3_17  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_4_13  = '1') then regs_4_13  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_4_14  = '1') then regs_4_14  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_4_17  = '1') then regs_4_17  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_5_13  = '1') then regs_5_13  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_5_14  = '1') then regs_5_14  <= unsigned(savestate_bus.Din); end if;
+            if (ss_load_5_17  = '1') then regs_5_17  <= unsigned(savestate_bus.Din); end if;
             
-            PC <= unsigned(SAVESTATE_PC);
+            if (ss_load_PC = '1') then PC <= unsigned(savestate_bus.Din); end if;
 
             halt <= SAVESTATE_HALT;
             
