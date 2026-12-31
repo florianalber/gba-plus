@@ -186,6 +186,36 @@ domain synchronizer `save_state_controller|synch_3:savestate_out`. A
 synchronizer must stay in flip flops, which is why the setting is off. It could
 be turned on for the three picture pipelines only; that was not fitted.
 
+### Cartridge clock in BCD
+
+`gba_rtc_clock` kept the calendar in binary, twice (a working copy for the time
+that passed while the core was off), with three accumulators for days, hours
+and minutes, and converted to and from the BCD layout of the game and the save
+file. It now keeps the one calendar in BCD. One piece of logic steps it by a
+second, a minute, an hour or a day; the running clock uses the second, the
+catch-up all four. The outputs are held at their power-on values until the
+catch-up is over, as before.
+
+Synthesis, 13b647a against the rewrite:
+
+| | before | after |
+|---|---|---|
+| `gba_rtc_clock`, LUTs | 738 | 447 |
+| `gba_rtc_clock`, registers | 334 | 187 |
+| all, LUTs | 25,204 | 24,861 |
+| all, registers | 19,411 | 19,273 |
+| estimate, ALMs | 16,988 | 16,763 |
+
+Of the 447 LUTs, 74 only hold the outputs back during the catch-up. A first
+version compared the two timestamps and subtracted them separately; taking
+the borrow of the subtraction as the comparison saved 98 LUTs.
+
+The behaviour did not change: for 5,000 random sequences of writes, resets and
+ticks the old and the new module gave the same outputs in every clock, counted
+from the end of the catch-up (`tests/rtc/tb_rtc_trace.vhd`; `run.py` keeps the
+hashes of 24 of them). Only the catch-up takes a different number of clocks:
+two per day, hour, minute and second that passed, 0.1 ms for a year.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
@@ -203,7 +233,6 @@ Estimates from reading the code and the table above, not measured.
 
 | Candidate | Size today | Idea | Risk |
 |---|---|---|---|
-| `gba_rtc_clock` | 737 LUTs, 334 registers | It keeps the time in binary, twice, and converts to BCD for the game. Keeping it in BCD and stepping it serially could halve it. | Medium: date arithmetic, covered by `tests/rtc`. |
 | `gba_timer` | 638 LUTs | Each timer adds up to several cycles per step with its own adder and compare. | Medium: timer accuracy shows in music and game speed. |
 | Shift registers in RAM | 322 registers | See above, for the three picture pipelines only. | Low to medium: touches picture timing, 3 more M10K blocks. |
 | `gba_sound_ch3` wave RAM | 515 registers | 2 × 32 samples of 4 bits sit in flip flops; a small RAM would do. | Medium. |

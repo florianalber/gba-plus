@@ -28,3 +28,10 @@ write/reset/tick priority. It also covers the separate 16-byte RTC sidecar,
 legacy-footer migration, source precedence, validation, and tear-free shutdown
 serialization. Separate uninterrupted runs cover 10 simulated
 minutes, 1 simulated hour, and 24 simulated hours.
+
+`tb_rtc_trace.vhd` drives the clock with random writes, resets and ticks and
+writes every change of its outputs to a file. `run.py` compares the files of 24
+seeds with hashes recorded from the clock of v0.5.0, which kept the calendar in
+binary. The BCD clock that replaced it gave the same files for 5,000 seeds.
+To compare two versions of the module directly, run the bench against each
+with the same `SEED` and compare the files given by `TRACE`.

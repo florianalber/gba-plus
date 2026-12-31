@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import random
@@ -37,6 +38,20 @@ SCENARIOS = {
     17: "one-day uninterrupted run",
     18: "time-only write preservation and tick collision",
 }
+
+
+# sha256 (first 16 digits) of what tb_rtc_trace writes for the seeds 1 to 24,
+# recorded with the gba_rtc_clock of v0.5.0. Each trace holds every change of
+# the outputs over 6,000 clocks of random writes, resets and ticks. A rewrite
+# of the module that keeps its behaviour keeps these values.
+TRACE_SHA256 = (
+    "922d9b723b03d1e3", "5083d0dd053b7e07", "0e3aa4c3365dc369", "964f292448e29349",
+    "85f3f3b2ecaae029", "521f1a275b60614d", "681eb7b1a462d722", "f72839d79932e0fa",
+    "9b803e66a2265c77", "b4c4cdf9bd088148", "ff160265c3a92538", "4ef9e45f67a91229",
+    "9a0b99d4911d5e51", "3abaf12e5b978e8e", "c702b5d50c29a579", "4fb4a29d6afbfb4e",
+    "f07cacdab5fc442e", "113a3f06ac90d588", "f582a743840b805a", "24fbe1864ba484b4",
+    "84ec96784ab2ccb3", "411a1b78bb055339", "4ec4468074368180", "11ed70c163f95fb7",
+)
 
 
 @dataclass(frozen=True)
@@ -89,25 +104,35 @@ def advance(value: Calendar, elapsed: int) -> Calendar:
     )
 
 
-def advance_shadow_fsm(value: Calendar, elapsed: int) -> Calendar:
-    """Cycle-equivalent model of the RTL compare/subtract catch-up states."""
-    remaining = value.hour * 3600 + value.minute * 60 + value.second + elapsed
-    result = Calendar(value.year, value.month, value.day, value.wday, 0, 0, 0)
-    while remaining >= 86400:
-        remaining -= 86400
-        result = next_day(result)
-    hour = 0
-    while remaining >= 3600:
-        remaining -= 3600
-        hour += 1
-    minute = 0
-    while remaining >= 60:
-        remaining -= 60
-        minute += 1
-    return Calendar(
-        result.year, result.month, result.day, result.wday,
-        hour, minute, remaining,
-    )
+def step(value: Calendar, unit: int) -> Calendar:
+    """The calendar one second, minute, hour or day later, as the RTL steps it."""
+    second, minute, hour = value.second, value.minute, value.hour
+    carry = unit == 1
+    if carry:
+        second, carry = (0, True) if second == 59 else (second + 1, False)
+    carry = carry or unit == 60
+    if carry:
+        minute, carry = (0, True) if minute == 59 else (minute + 1, False)
+    carry = carry or unit == 3600
+    if carry:
+        hour, carry = (0, True) if hour == 23 else (hour + 1, False)
+    carry = carry or unit == 86400
+    if not carry:
+        return Calendar(value.year, value.month, value.day, value.wday,
+                        hour, minute, second)
+    date = next_day(value)
+    return Calendar(date.year, date.month, date.day, date.wday,
+                    hour, minute, second)
+
+
+def advance_stepwise(value: Calendar, elapsed: int) -> Calendar:
+    """Model of the RTL catch-up: whole days, then hours, minutes and seconds."""
+    remaining = elapsed
+    for unit in (86400, 3600, 60, 1):
+        while remaining >= unit:
+            remaining -= unit
+            value = step(value, unit)
+    return value
 
 
 def run_reference_checks(project_root: Path) -> None:
@@ -142,13 +167,13 @@ def run_reference_checks(project_root: Path) -> None:
                 f"reference mismatch: {source} + {elapsed} = {actual}, "
                 f"expected {expected}"
             )
-        if advance_shadow_fsm(source, elapsed) != actual:
-            raise AssertionError("shadow FSM disagrees with independent reference")
+        if advance_stepwise(source, elapsed) != actual:
+            raise AssertionError("stepwise catch-up disagrees with independent reference")
 
     # Exercise the full unsigned elapsed range plus deterministic randomized
     # dates/deltas.  This proves the 33-bit remainder and 49,711-day bound.
     maximum_source = Calendar(0, 1, 1, 6, 23, 59, 59)
-    if advance_shadow_fsm(maximum_source, 0xFFFFFFFF) != advance(
+    if advance_stepwise(maximum_source, 0xFFFFFFFF) != advance(
         maximum_source, 0xFFFFFFFF
     ):
         raise AssertionError("maximum 32-bit elapsed interval mismatch")
@@ -167,9 +192,9 @@ def run_reference_checks(project_root: Path) -> None:
             rng.randrange(60),
         )
         elapsed = rng.randrange(0x1_0000_0000)
-        if advance_shadow_fsm(source, elapsed) != advance(source, elapsed):
+        if advance_stepwise(source, elapsed) != advance(source, elapsed):
             raise AssertionError(
-                f"random shadow/reference mismatch: {source}, {elapsed}"
+                f"random stepwise/reference mismatch: {source}, {elapsed}"
             )
 
     # Exact production clock contract: terminal N-1 gives one enable per N
@@ -284,19 +309,20 @@ def run_reference_checks(project_root: Path) -> None:
         raise AssertionError("extra-cycle GPIO/RTC write staging was reintroduced")
     if "display_hour := hour_value - 12" not in gpio_source:
         raise AssertionError("12-hour readback does not expose the S-3511A 00..11 range")
+    # The catch-up compares in one clock and subtracts in the next, and it
+    # never divides.
     required_phase_checks = (
-        "day_seconds_remaining >= SECONDS_PER_DAY_33",
-        "hour_seconds_remaining >= SECONDS_PER_HOUR_17",
-        "minute_seconds_remaining >= SECONDS_PER_MINUTE_12",
+        "when CATCH_UP_COMPARE =>",
+        "when CATCH_UP_STEP =>",
+        "remaining_seconds <= remaining_seconds - seconds_in(catch_up_unit)",
     )
     for required in required_phase_checks:
         if required not in clock_source:
             raise AssertionError(f"sequential catch-up phase is missing: {required}")
-    if "offline_seconds_remaining" in clock_source:
-        raise AssertionError("shared catch-up accumulator was reintroduced")
-    for forbidden in ("total_seconds /", "total_seconds mod", "/ to_unsigned(86400"):
-        if forbidden in clock_source:
-            raise AssertionError(f"wide catch-up divider reintroduced: {forbidden}")
+    code = "\n".join(line.split("--")[0] for line in clock_source.splitlines())
+    for forbidden in ("/", "*", " mod ", " rem "):
+        if forbidden in code.replace("/=", ""):
+            raise AssertionError(f"divider or multiplier in the RTC clock: {forbidden}")
 
     print(
         "Python RTC reference checks passed "
@@ -331,6 +357,26 @@ def run_ghdl(project_root: Path, ghdl: str) -> None:
                 cwd=project_root,
             )
 
+        subprocess.run([ghdl, "-a", *common[1:],
+                        str(project_root / "tests/rtc/tb_rtc_trace.vhd")],
+                       check=True, cwd=project_root)
+        subprocess.run([ghdl, "-e", *common[1:], "tb_rtc_trace"],
+                       check=True, cwd=project_root)
+        for seed, expected in enumerate(TRACE_SHA256, start=1):
+            trace = Path(work_dir) / f"trace_{seed}.txt"
+            subprocess.run(
+                [ghdl, "-r", *common[1:], "tb_rtc_trace", f"-gSEED={seed}",
+                 f"-gTRACE={trace}", "--assert-level=error"],
+                check=True, cwd=project_root, stdout=subprocess.DEVNULL,
+            )
+            actual = hashlib.sha256(trace.read_bytes()).hexdigest()[:16]
+            if actual != expected:
+                raise AssertionError(
+                    f"random sequence {seed}: the outputs differ from v0.5.0 "
+                    f"({actual}, expected {expected})"
+                )
+        print(f"GHDL random sequences: {len(TRACE_SHA256)} traces as recorded")
+
         subprocess.run(
             [ghdl, "-a", *common[1:], *(str(source) for source in gpio_sources)],
             check=True,
@@ -351,7 +397,8 @@ def run_ghdl(project_root: Path, ghdl: str) -> None:
 
     print(
         "GHDL RTC checks passed "
-        f"({len(SCENARIOS)} clock scenarios + 1 GPIO protocol scenario)"
+        f"({len(SCENARIOS)} clock scenarios + {len(TRACE_SHA256)} random "
+        "sequences + 1 GPIO protocol scenario)"
     )
 
 
