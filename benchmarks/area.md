@@ -383,6 +383,87 @@ count-up input is tied to 0. With timer 0 wired to the ticks of timer 3 for
 the test, the old and the new module gave the same file for 12 sequences and
 the three errors were noticed.
 
+### One adder instead of several: CPU
+
+`gba_cpu` is the largest module. Three changes of the same kind as in the DMA:
+
+- **ALU.** Add, subtract and both with carry were five sums in four branches.
+  They are one adder: a subtraction adds the inverted operand and one, and for
+  the two with carry the carry flag takes the place of that one.
+- **Address of a transfer.** `busaddress` was stepped by `+ busaddmod`,
+  `- busaddmod`, `+ 4` and `- 4` in seven places. One adder with a chosen
+  operand does all of them.
+- **One register read for two uses.** The addend of a multiplication and the
+  register that a block transfer stores each read `regs` through a multiplexer
+  of their own over the 16 registers. The two never run at the same time and
+  share one read.
+
+Every operand of the two adders comes from a register and passes one choice
+on its way, so the rule of "A late signal in front of a shared adder" holds.
+
+Synthesis, one step after the other, on the tree with the first timer version:
+
+| | all, LUTs | estimate, ALMs |
+|---|---|---|
+| before | 23,789 | 16,141 |
+| ALU | 23,640 | 15,988 |
+| ALU and address | 23,578 | 15,969 |
+| ALU, address and register read | 23,475 | 15,840 |
+
+All three on the tree of PR 45:
+
+| | before | after |
+|---|---|---|
+| `gba_cpu`, LUTs | 5,805 | 5,416 |
+| `gba_cpu`, registers | 3,487 | 3,485 |
+| all, LUTs | 23,741 | 23,404 |
+| all, registers | 19,019 | 19,018 |
+| estimate, ALMs | 16,059 | 15,772 |
+
+Synthesis now merges bits 0 and 1 of `endaddressRlist` with those of
+`endaddress`, which is right: both are the base register plus a multiple of 4.
+It also merges `bus_fetch_acc[1]` with `bus_fetch_acc[0]`; the two bits are
+always the opposite of each other and have no start value. No other register
+of the CPU is removed that was not removed before.
+
+`tests/trace/tb_cpu_trace.vhd` runs the CPU on a memory that returns a hash of
+the address, shaped so that every kind of instruction comes up often, in ARM
+and Thumb, with interrupts, halts, DMA pauses, wait states, resets and loads of
+the registers at random times. Every change of the outputs and of the
+registers, read over the savestate bus, goes to the file. The CPU of v0.5.0
+formed four sums as integers, which stops the simulator above 16#7FFFFFFF#;
+they are written with signed numbers now, which gives the same sum, and the
+hashes were recorded with that CPU. The old and the new CPU gave the same file
+for 52 sequences of 100,000 clocks. Of 12 versions with one deliberate error
+each (a wrong carry, a subtraction that adds, a wrong step or direction of the
+address, the wrong register in the shared read), all were noticed, nine of
+them in both of two sequences and three in one.
+
+The sweep:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,231 | +0.087 | +0.079 | 0.087 | met |
+| 2 | 16,216 | +0.086 | +0.071 | 0.086 | met |
+| 3 | 16,223 | +0.087 | +0.118 | 0.087 | met |
+| 4 | 16,225 | +0.040 | +0.118 | 0.648 | met |
+| 10 | 16,311 | +0.274 | +0.119 | 0.640 | met |
+| 12 | 16,261 | +0.211 | +0.118 | 0.608 | met |
+
+All six seeds meet timing, for the first time in these sweeps, and the average
+falls from 16,388 to 16,245 ALMs. Seed 4, the build seed, keeps only 0.040 ns
+of setup, on a path inside the SDRAM controller (`state` to `sd_addr`). The
+build moves to **seed 10**, which has the most slack on both sides: 16,388 to
+**16,311 ALMs**, setup +0.274 ns (the output `cram0_ub_n`), hold +0.119 ns.
+
+Tried in the CPU and not adopted:
+
+| Change | all, LUTs | registers | estimate, ALMs | Why not |
+|---|---|---|---|---|
+| One adder each for `PC + 2` / `PC + 4` and `new_pc + 2` / `new_pc + 4`, on top of the ALU | 23,640 to 23,635 | same | 15,988 to 15,970 | No gain, and the tightest paths of the CPU start at the PC. |
+| One rotator for all five kinds of shift | 23,404 to 23,432 | 19,018 to 18,889 | 15,772 to 15,765 | 28 LUTs more for 129 registers fewer; compared with the old CPU for one sequence only. Worth a fit if space is needed again. |
+| The 46 savestate words of the CPU read through one multiplexer by address instead of a selector for each word | 23,404 to 22,961 | 19,018 to 19,020 | 15,772 to 15,715 | 443 LUTs fewer but hardly an ALM by the estimate: the multiplexer needs wide LUTs, which do not share an ALM. Same file for 8 sequences. |
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
@@ -400,13 +481,11 @@ Estimates from reading the code and the table above, not measured.
 
 | Candidate | Size today | Idea | Risk |
 |---|---|---|---|
-| CPU: address of a data transfer | 7 adders of 32 bits | `busaddress` is assigned `+ busaddmod`, `- busaddmod`, `+ 4`, `- 4` and a block start in separate branches of `gba_cpu`. One adder with a chosen operand, as in the DMA. | Medium: the CPU decides the timing, so it needs a sweep. It also needs a trace bench first. |
-| CPU: program counter and ALU | about 8 adders of 32 bits | `PC + 2`, `PC + 4`, `new_pc + 2`, `new_pc + 4`; the ALU has `op1 + op2` and `op1 + op2 + 1`, `op1 - op2` and `op1 - op2 - 1` as separate sums instead of one adder with a carry. | Medium, as above. |
-| Picture: tile and pixel addresses | several adders of 15 to 19 bits | `pixeladdr_calc` in `gba_drawer_obj` has six sums, `pixeladdr` in `gba_drawer_mode0` five. | Medium: every picture depends on it; `tests/video` compares pictures. |
+| Picture: tile and pixel addresses | `gba_drawer_obj` 2,009 LUTs, `gba_drawer_mode0` 4 × 230 LUTs | Measured in synthesis on the tree with the CPU change (23,404 LUTs, estimate 15,772 ALMs). One sum each for the address of a line and of a pixel in `gba_drawer_obj`: 23,370 LUTs, estimate 15,756; not adopted. The offset in a tile put together from bits and added once in `gba_drawer_mode0`: 23,230 LUTs over its four instances, estimate 15,749. | Medium: every picture depends on it; `tests/video` compares pictures. |
 | Sound: cycle counters | adders of 17 to 24 bits | `soundcycles_*` in the four channels count up and subtract a constant in separate sums. | Low, small gain. |
 | Shift registers in RAM | 150 registers | Tried in synthesis with `AUTO_SHIFT_REGISTER_RECOGNITION AUTO` as an instance assignment for `video_adapter` and `gba_gpu_drawer` only: two pipelines move into RAM, 150 registers fewer, the estimate rises by 26 ALMs. Not fitted. | Low gain for 2 M10K blocks and a change in the picture pipelines. |
 | `data_unloader` | 159 LUTs, 519 registers | It only serves the 16 bytes of the `.rtc` file now, through two FIFOs kept in registers. | High: `quartus-resource-budget.json` records that these queues went back to registers on purpose, and the path can only be proven on a Pocket. |
-| Reading the savestate words | 1,460 LUTs, 84 registers | Measured, not estimated: with the read data of `gba_savestates` tied to 0, synthesis of the tree with the three changes above goes from 23,741 to 22,281 LUTs and the estimate from 16,059 to 15,201 ALMs. About 67 words of 32 bits from all modules share one bus, and each module puts its words on it with a selector of its own. Reading by address through one multiplexer per module, or through a read port the module already has, would give part of this back. | Medium: Memories and rewind read every word; the trace benches and `tests/boot` compare them. |
+| Reading the savestate words | 1,460 LUTs, 84 registers | Measured, not estimated: with the read data of `gba_savestates` tied to 0, synthesis of the tree with the three changes above goes from 23,741 to 22,281 LUTs and the estimate from 16,059 to 15,201 ALMs. About 67 words of 32 bits from all modules share one bus, and each module puts its words on it with a selector of its own. A multiplexer by address for the words of the CPU was tried and hardly saves an ALM (see the CPU above). Untried: reading through a read port that a module already has, or handing the words out one after the other. | Medium: Memories and rewind read every word; the trace benches and `tests/boot` compare them. |
 | Rest of the savestate copies | 136 registers | Same change as PR 43 for the smaller registers (GPU position, sound, GPIO). | Low, small gain. |
 | `save_snapshot` | 506 LUTs | Two CRC32 units; one could serve both checks in turn. | Medium: guards cartridge saves. |
 | `screen_overlay` | about 80 LUTs | A divider and a modulo for the layout; constants or a counter would do. | Low. |

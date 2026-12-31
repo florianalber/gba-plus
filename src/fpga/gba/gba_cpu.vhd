@@ -461,6 +461,18 @@ architecture arch of gba_cpu is
    signal alu_op2           : unsigned(31 downto 0);
    signal alu_result        : unsigned(31 downto 0);
    signal alu_result_add    : unsigned(32 downto 0);
+   signal busaddress_block  : std_logic;
+   signal busaddress_down   : std_logic;
+   signal busaddress_term   : unsigned(31 downto 0);
+   signal busaddress_addend : unsigned(31 downto 0);
+   signal busaddress_carry  : unsigned(31 downto 0);
+   signal busaddress_sum    : unsigned(31 downto 0);
+   signal regs_third_index  : integer range 0 to 15;
+   signal regs_third        : unsigned(31 downto 0);
+   signal alu_subtract      : std_logic;
+   signal alu_carry_in      : unsigned(32 downto 0);
+   signal alu_addend        : unsigned(31 downto 0);
+   signal alu_sum           : unsigned(32 downto 0);
    signal alu_shiftercarry  : std_logic;
    
    -- ############# ALU ##############
@@ -621,6 +633,31 @@ architecture arch of gba_cpu is
    signal SAVESTATE_mixed_out       : std_logic_vector(11 downto 0);
      
 begin  
+
+   -- One adder for every step of the address of a transfer. A single transfer
+   -- adds or subtracts its offset. A block transfer adds 4 after every word and
+   -- takes 4 off again at the end (BLOCKCHECKNEXT) for the writeback.
+   busaddress_block  <= '1' when (execute_functions_detail = block_read or execute_functions_detail = block_write) else '0';
+   busaddress_down   <= '1' when (busaddress_block = '1' and block_rw_stage = BLOCKCHECKNEXT) or
+                                 (busaddress_block = '0' and execute_datatransfer_addup = '0') else '0';
+   busaddress_term   <= to_unsigned(4, 32) when busaddress_block = '1' else busaddmod;
+   busaddress_addend <= not busaddress_term when busaddress_down = '1' else busaddress_term;
+   busaddress_carry  <= (0 => busaddress_down, others => '0');
+   busaddress_sum    <= busaddress + busaddress_addend + busaddress_carry;
+
+   -- One read of the registers for the addend of a multiplication and for the
+   -- register that a block transfer stores. The two never run at the same time.
+   regs_third_index <= block_regindex when busaddress_block = '1' else to_integer(unsigned(execute_muladd));
+   regs_third       <= regs(regs_third_index);
+
+   -- One adder for add, subtract and both with carry: a subtraction adds the
+   -- inverted operand and one, and the carry flag takes the place of that one.
+   alu_subtract <= '1' when (execute_functions_detail = alu_sub or execute_functions_detail = alu_sub_withcarry) else '0';
+   alu_addend   <= not alu_op2 when alu_subtract = '1' else alu_op2;
+   alu_carry_in <= (0 => Flag_Carry, others => '0') when (execute_functions_detail = alu_add_withcarry or execute_functions_detail = alu_sub_withcarry) else
+                   (0 => alu_subtract, others => '0');
+   alu_sum      <= ('0' & alu_op1) + ('0' & alu_addend) + alu_carry_in;
+
 
    debug_cpu_pc <= std_logic_vector(PC);
    
@@ -2322,25 +2359,12 @@ begin
                            when alu_mov =>     alu_result <= alu_op2;                      
                            when alu_mov_not => alu_result <= not alu_op2;                  
                               
-                           when alu_add => 
-                              alu_result_add <= ('0' & alu_op1) + ('0' & alu_op2);
+                           -- the four of them share one adder, see alu_sum
+                           when alu_add | alu_add_withcarry => 
+                              alu_result_add <= alu_sum;
                            
-                           when alu_sub => 
-                              alu_result <= alu_op1 - alu_op2;
-                           
-                           when alu_add_withcarry =>
-                              if (Flag_Carry = '1') then
-                                 alu_result_add <= ('0' & alu_op1) + ('0' & alu_op2) + to_unsigned(1, 33);
-                              else
-                                 alu_result_add <= ('0' & alu_op1) + ('0' & alu_op2);
-                              end if;
-                           
-                           when alu_sub_withcarry =>
-                              if (Flag_Carry = '1') then
-                                 alu_result <= alu_op1 - alu_op2;
-                              else
-                                 alu_result <= alu_op1 - alu_op2 - 1;
-                              end if;
+                           when alu_sub | alu_sub_withcarry => 
+                              alu_result <= alu_sum(31 downto 0);
  
                            when others => report "should never happen" severity failure;
                         end case;
@@ -2475,7 +2499,7 @@ begin
                         if (execute_start = '1') then
                            mul_op1       <= regs(to_integer(unsigned(execute_Rn_op1))); 
                            mul_op2       <= regs(to_integer(unsigned(execute_RM_op2))); -- to be used for timing
-                           mul_opaddlow  <= regs(to_integer(unsigned(execute_muladd)));
+                           mul_opaddlow  <= regs_third;
                            mul_opaddhigh <= regs(to_integer(unsigned(execute_rdest)));
                            mul_stage <= MULCALCMUL;
                            mul_wait  <= 3;
@@ -2712,7 +2736,7 @@ begin
                      if (execute_branch_usereg = '1') then
                         new_pc_var := regs(to_integer(unsigned(execute_Rm_op2)));
                      else
-                        new_pc_var := to_unsigned(to_integer(regs(15)) + to_integer(execute_branch_immi), new_pc_var'length); 
+                        new_pc_var := unsigned(signed(regs(15)) + resize(execute_branch_immi, 32)); 
                      end if;
                      if (execute_set_thumbmode = '1') then
                         thumbmode <= new_pc_var(0);
@@ -2785,11 +2809,7 @@ begin
                      when CALCADDR =>
                         data_rw_stage <= BUSREQUEST;
                         if (execute_datatransfer_preadd = '1') then
-                           if (execute_datatransfer_addup = '1') then
-                              busaddress <= busaddress + busaddmod;
-                           else
-                              busaddress <= busaddress - busaddmod;
-                           end if;
+                           busaddress <= busaddress_sum;
                         end if;
                         
                      when BUSREQUEST =>
@@ -2864,11 +2884,7 @@ begin
                            end if;
                            
                            if (execute_datatransfer_preadd = '0') then
-                              if (execute_datatransfer_addup = '1') then
-                                 busaddress <= busaddress + busaddmod;
-                              else
-                                 busaddress <= busaddress - busaddmod;
-                              end if;
+                              busaddress <= busaddress_sum;
                            end if;
                            
                            if (execute_datatransfer_swap = '1' and swap_write = '0') then
@@ -2910,9 +2926,9 @@ begin
                         if (execute_start = '1') then
                            first_mem_access <= '1';
                            block_regindex   <= 0;
-                           busaddress       <= to_unsigned(to_integer(regs(to_integer(unsigned(execute_Rn_op1)))(busaddress'left downto 0)) + execute_block_addrmod, busaddress'length);
-                           endaddress       <= to_unsigned(to_integer(regs(to_integer(unsigned(execute_Rn_op1)))(busaddress'left downto 0)) + execute_block_endmod, busaddress'length);
-                           endaddressRlist  <= to_unsigned(to_integer(regs(to_integer(unsigned(execute_Rn_op1)))(busaddress'left downto 0)) + execute_block_addrmod_baseRlist, busaddress'length);          
+                           busaddress       <= unsigned(signed(regs(to_integer(unsigned(execute_Rn_op1)))(busaddress'left downto 0)) + execute_block_addrmod);
+                           endaddress       <= unsigned(signed(regs(to_integer(unsigned(execute_Rn_op1)))(busaddress'left downto 0)) + execute_block_endmod);
+                           endaddressRlist  <= unsigned(signed(regs(to_integer(unsigned(execute_Rn_op1)))(busaddress'left downto 0)) + execute_block_addrmod_baseRlist);          
                            block_reglist    <= execute_block_reglist;
                            block_rw_stage   <= BLOCKCHECKNEXT;
                            block_switch_pc  <= execute_PC;
@@ -2943,7 +2959,7 @@ begin
                               block_rw_stage  <= BLOCKWRITEBACKADDR;
                               if (execute_datatransfer_addup = '1') then
                                  if (execute_datatransfer_preadd = '1') then
-                                    busaddress <= busaddress - 4;
+                                    busaddress <= busaddress_sum;
                                  end if;
                               else
                                  busaddress <= endaddress;
@@ -2980,7 +2996,7 @@ begin
                         elsif (first_mem_access = '0' and to_integer(unsigned(execute_Rn_op1)) = block_regindex) then
                            block_writevalue     <= endaddressRlist;
                         else
-                           block_writevalue     <= regs(block_regindex);
+                           block_writevalue     <= regs_third;
                         end if;
                         
                      when BLOCKWRITE =>
@@ -3010,7 +3026,7 @@ begin
                         if (gb_bus_done = '1') then
                            executebus      <= '0';
                            block_rw_stage  <= BLOCKCHECKNEXT;
-                           busaddress      <= busaddress + 4;
+                           busaddress      <= busaddress_sum;
                            if (block_regindex < 15) then
                               block_regindex <= block_regindex + 1;
                            end if;
@@ -3041,7 +3057,7 @@ begin
                      when BLOCKWAITREAD =>
                         if (gb_bus_done = '1') then
                            block_rw_stage  <= BLOCKCHECKNEXT;
-                           busaddress      <= busaddress + 4;
+                           busaddress      <= busaddress_sum;
                            if (block_regindex < 15) then
                               block_regindex <= block_regindex + 1;
                            end if;

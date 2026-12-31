@@ -14,8 +14,13 @@ rewrite.
 | `tb_sound_ch3.vhd` | `gba_sound_ch3` | wave memory in a small RAM instead of registers |
 | `tb_dma_trace.vhd` | `gba_dma` with its four `gba_dma_module` | one adder for each address instead of four |
 | `tb_timer_trace.vhd` | `gba_timer` with its four `gba_timer_module` | one adder for each counter |
+| `tb_cpu_trace.vhd` | `gba_cpu` | one adder in the ALU, one for the address of a transfer, one register read for two uses |
 
-Run them with `python3 tests/trace/run.py`. They take about a minute on four cores.
+Run them with `python3 tests/trace/run.py`. They take about two minutes on four cores.
+
+The CPU bench has no program of its own: the memory returns a hash of the address, shaped so
+that every kind of instruction comes up often, and the CPU runs whatever it finds, in ARM and
+Thumb, through interrupts, halts, resets and loads of its registers.
 
 ## Rewriting another module
 

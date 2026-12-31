@@ -18,33 +18,48 @@ from pathlib import Path
 
 FLAGS = ["--std=08", "-frelaxed"]
 
-# For each bench: the sources under src/fpga/gba in compile order, and the
-# sha256 (first 16 digits) of the trace for the seeds 1, 2, 3, ...
+# For each bench: the sources under src/fpga/gba in compile order, the sha256
+# (first 16 digits) of the trace for the seeds 1, 2, 3, ..., and what else the
+# simulator needs for this bench.
 # All hashes were recorded with the modules of v0.5.0.
 BENCHES = {
     # wave memory in registers
     "tb_sound_ch3": (
         ["proc_bus_gba.vhd", "reggba_sound.vhd", "gba_sound_ch3.vhd"],
         ("115421f6ddc0d13f", "82376107d37e9776", "8139bbe844ab8883", "d4abf4298bcad24f"),
+        [],
     ),
     # four adders for each address
     "tb_dma_trace": (
         ["proc_bus_gba.vhd", "reggba_dma.vhd", "reg_savestates.vhd", "gba_dma_module.vhd", "gba_dma.vhd"],
         ("e1fcce4e75850f39", "d6dd1ad16c84907b", "cb01871bfd2fcb75", "5c9b566915e87730"),
+        [],
     ),
     # an adder for each way of counting
     "tb_timer_trace": (
         ["proc_bus_gba.vhd", "reggba_timer.vhd", "reg_savestates.vhd", "gba_timer_module.vhd", "gba_timer.vhd"],
         ("a97facc1a438e161", "1f035a7faf52a2fa", "fe52a7330a47e5dd", "6a86354227f2de2a"),
+        [],
+    ),
+    # an adder for each kind of sum in the ALU and for each step of a transfer
+    # address. The CPU of v0.5.0 formed four sums as integers, which stops the
+    # simulator above 16#7FFFFFFF#; the hashes were recorded after these four
+    # were written with signed numbers, which is the same hardware. The CPU
+    # reports instruction codes that it does not know, and the random program
+    # has some, so these reports must not stop the run.
+    "tb_cpu_trace": (
+        ["proc_bus_gba.vhd", "reg_savestates.vhd", "gba_cpu.vhd"],
+        ("81d9a47b1075e1ec", "fb4701f2d826ba89", "eeda5ca5ea26124c", "b8ed35c84cfd0d34"),
+        ["--assert-level=none"],
     ),
 }
 
 
-def trace_hash(ghdl: str, work: Path, bench: str, seed: int) -> tuple[str, str]:
+def trace_hash(ghdl: str, work: Path, bench: str, seed: int, more: list[str]) -> tuple[str, str]:
     """Run one seed; returns the hash of the trace and the simulator's output."""
     trace = work / f"{bench}_{seed}.txt"
     result = subprocess.run(
-        [ghdl, "-r", *FLAGS, bench, f"-gSEED={seed}", f"-gTRACE={trace.name}", "--ieee-asserts=disable"],
+        [ghdl, "-r", *FLAGS, bench, f"-gSEED={seed}", f"-gTRACE={trace.name}", "--ieee-asserts=disable", *more],
         cwd=work, capture_output=True, text=True)
     output = result.stdout + result.stderr
     if result.returncode != 0 or "PASS" not in output:
@@ -62,7 +77,7 @@ def main() -> int:
     failed = False
     with tempfile.TemporaryDirectory() as top:
         jobs = []
-        for bench, (sources, hashes) in BENCHES.items():
+        for bench, (sources, hashes, _) in BENCHES.items():
             work = Path(top) / bench
             work.mkdir()
             files = [str(gba / name) for name in sources] + [str(here / f"{bench}.vhd")]
@@ -71,7 +86,7 @@ def main() -> int:
             count = max(len(hashes), 4) if args.record else len(hashes)
             jobs += [(bench, seed, work) for seed in range(1, count + 1)]
         with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
-            results = list(pool.map(lambda job: trace_hash(args.ghdl, job[2], job[0], job[1]), jobs))
+            results = list(pool.map(lambda job: trace_hash(args.ghdl, job[2], job[0], job[1], BENCHES[job[0]][2]), jobs))
         for (bench, seed, _), (actual, output) in zip(jobs, results):
             expected = BENCHES[bench][1]
             if not actual:
