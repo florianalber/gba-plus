@@ -238,9 +238,9 @@ set_multicycle_path -setup -from [get_clocks {sdram_clk}] -to $clk_sys_clock 2
 # instances takes ~10.7 ns (combinational decode MUX), exceeding the
 # 9.93 ns clock period.  The RTL gates done_r/dout_r capture with
 # bus_wait, ensuring Adr is stable for a full extra cycle before
-# sampling.  On the write side, a settle state separates the Adr
-# change from the ena pulse.  Both give the decode 2 full clock
-# periods (~20 ns) to resolve.
+# sampling.  On the write side, the Adr change comes one clock before
+# the ena pulse.  Both give the decode 2 full clock periods (~20 ns)
+# to resolve.
 #
 # Read path: Adr → combinational decode → done_r / dout_r
 set_multicycle_path -setup 2 \
@@ -263,16 +263,20 @@ set_multicycle_path -hold 1 \
   -from [get_registers {*igba_savestates|internal_bus_out.Adr*}] \
   -to   [get_registers {*eProcReg_gba*Dout_buffer*}]
 
-# Savestate CPU-register restore path:
-# The internal savestate registers are populated near the start of the load
-# sequence.  The controller then restores register RAM and save-memory regions
-# before pulsing reset, which is when gba_cpu captures SAVESTATE_REGS into its
-# live register file.  The source data is therefore stable for far longer than
-# one clk_sys period before capture.  Constrain this registered restore path as
-# two-cycle so fitter placement is not determined by an inactive one-cycle path.
+# Savestate load without second registers (CPU, DMA, timers):
+# gba_savestates writes these registers over the internal bus while it holds
+# the reset. It keeps address and data from one clock before the write strobe
+# until the register has taken them (three clocks, see eProcRegLoad_gba and
+# write_phase in gba_savestates.vhd). The address may therefore take two clocks
+# to the registered load strobe, and the data two clocks to every register it
+# is loaded into; nothing else reads the data register.
 set_multicycle_path -setup 2 \
-  -from [get_registers {*eProcReg_gba*Dout_buffer*}] \
-  -to   [get_registers {*gba_cpu:igba_cpu|regs*}]
+  -from [get_registers {*igba_savestates|internal_bus_out.Adr*}] \
+  -to   [get_registers {*eProcRegLoad_gba*load}]
 set_multicycle_path -hold 1 \
-  -from [get_registers {*eProcReg_gba*Dout_buffer*}] \
-  -to   [get_registers {*gba_cpu:igba_cpu|regs*}]
+  -from [get_registers {*igba_savestates|internal_bus_out.Adr*}] \
+  -to   [get_registers {*eProcRegLoad_gba*load}]
+set_multicycle_path -setup 2 \
+  -from [get_registers {*igba_savestates|internal_bus_out.Din*}]
+set_multicycle_path -hold 1 \
+  -from [get_registers {*igba_savestates|internal_bus_out.Din*}]

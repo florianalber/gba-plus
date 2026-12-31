@@ -160,6 +160,71 @@ begin
    
 end architecture;
 
+-----------------------------------------------------------------
+--------------- Savestate register without a store --------------
+-----------------------------------------------------------------
 
+-- eProcReg_gba keeps a second register for every bit of a savestate: a load writes
+-- that one and the reset pulse copies it into the live register. For the wide
+-- registers (CPU, DMA, timers: 1940 bits) that second register is left out here.
+-- A save reads the live value over the bus as before. For a load gba_savestates
+-- holds the reset and writes the register over the bus; "load" is high in the
+-- clock after the write strobe, and the owner takes proc_bus.Din into the live
+-- register in its reset branch. gba_savestates keeps address and data from one
+-- clock before the strobe until one clock after it, so "load" is registered here
+-- (a short path next to the register it loads) and the data may take two clocks.
 
+library IEEE;
+use IEEE.std_logic_1164.all;
+use IEEE.numeric_std.all;
 
+library work;
+use work.pProc_bus_gba.all;
+use work.pRegmap_gba.all;
+
+entity eProcRegLoad_gba  is
+   generic
+   (
+      Reg       : regmap_type;
+      index     : integer := 0
+   );
+   port
+   (
+      clk       : in    std_logic;
+      proc_bus  : inout proc_bus_gb_type := ((others => 'Z'), (others => 'Z'), (others => 'Z'), 'Z', 'Z', 'Z', "ZZ", "ZZZZ", 'Z');
+      Din       : in    std_logic_vector(Reg.upper downto Reg.lower);
+      load      : out   std_logic := '0'
+   );
+end entity;
+
+architecture arch of eProcRegLoad_gba is
+
+   signal Adr : std_logic_vector(proc_bus.adr'left downto 0);
+
+begin
+
+   Adr <= std_logic_vector(to_unsigned(Reg.Adr + index, proc_bus.adr'length));
+
+   process (clk)
+   begin
+      if rising_edge(clk) then
+         if (proc_bus.Adr = Adr and proc_bus.rnw = '0' and proc_bus.ena = '1') then
+            load <= '1';
+         else
+            load <= '0';
+         end if;
+      end if;
+   end process;
+
+   goutputbit: for i in Reg.lower to Reg.upper generate
+      proc_bus.Dout(i) <= Din(i) when proc_bus.Adr = Adr else 'Z';
+   end generate;
+
+   proc_bus.done <= '1' when Reg.lower = 0 and proc_bus.Adr = Adr else 'Z';
+
+   -- prevent simulation warnings
+   proc_bus.Adr <= (others => 'Z');
+   proc_bus.Din <= (others => 'Z');
+   proc_bus.rnw <= 'Z';
+
+end architecture;

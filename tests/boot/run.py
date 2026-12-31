@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Check the start of a game: the BIOS is skipped, the CPU gets the state the BIOS
 would hand over, RAM is cleared, and nothing depends on the clocks before the start.
-Also check that a Memory knows its Game Pak while sound plays."""
+Also check that a Memory knows its Game Pak while sound plays, and that a state
+which is loaded brings back all the CPU, DMA and timer registers and the memories
+(tb_state_roundtrip with the program in state_program)."""
 
 from __future__ import annotations
 
@@ -60,8 +62,10 @@ def main() -> int:
         ghdl("-i", *FLAGS, "--work=MEM", *map(str, memories), str(here / "sim_ram_byteenable.vhd"))
         ghdl("-i", *FLAGS, *map(str, core), str(stub),
              str(here / "tb_boot_skip.vhd"), str(here / "tb_boot_core.vhd"),
-             str(here / "tb_cart_state.vhd"))
-        benches = {"tb_boot_skip": "50ms", "tb_boot_core": "200ms", "tb_cart_state": "200ms"}
+             str(here / "tb_cart_state.vhd"), str(here / "tb_state_roundtrip.vhd"))
+        shutil.copy(here / "state_program/rom.hex", work)
+        benches = {"tb_boot_skip": "50ms", "tb_boot_core": "200ms", "tb_cart_state": "200ms",
+                   "tb_state_roundtrip": "400ms"}
         for top in benches:
             try:
                 ghdl("-m", *FLAGS, top)

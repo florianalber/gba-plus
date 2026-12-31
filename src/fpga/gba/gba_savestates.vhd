@@ -109,8 +109,8 @@ architecture arch of gba_savestates is
 
    -- Boot skips the BIOS intro: after a reset the CPU starts at the ROM entry point in
    -- the state the BIOS hands over (system mode, interrupts unmasked, stack pointers set),
-   -- as mGBA's "skip BIOS" does. The values are written into the CPU's savestate registers,
-   -- which the CPU takes over on the reset pulse. A savestate load is not affected.
+   -- as mGBA's "skip BIOS" does. The values are written into the CPU's registers while
+   -- the reset is held (RESET_FILL). A savestate load is not affected.
    --
    -- The sequence runs when gb_on rises, not at power-up: the first clocks after the
    -- FPGA is configured come from a PLL that has not locked yet, and register writes
@@ -119,30 +119,34 @@ architecture arch of gba_savestates is
    -- The BIOS also clears the RAM; the large WRam is in SDRAM
    -- and holds random data after power-up, so all RAM is cleared here before the start.
    signal booting         : std_logic := '0';
-   constant BOOTREGCOUNT : integer := 6;
-   signal bootreg_counter : integer range 0 to BOOTREGCOUNT;
-   signal bootreg_phase   : std_logic := '0';
-   type t_bootreg is record
-      adr : integer range 0 to 255;
-      val : std_logic_vector(31 downto 0);
-   end record;
-   type t_bootregs is array(0 to BOOTREGCOUNT - 1) of t_bootreg;
-   constant bootregs : t_bootregs :=
-   (
-      ( 0, x"08000000"),  -- PC: ROM entry point
-      (14, x"03007F00"),  -- R13 system/user
-      (24, x"03007F00"),  -- R13 banked user/system
-      (34, x"03007FA0"),  -- R13 IRQ
-      (37, x"03007FE0"),  -- R13 supervisor
-      (46, x"000003C0")   -- CPU mixed: system mode (x"F" << 6), ARM, flags clear, IRQ/FIQ unmasked
-   );
+
+   -- Value of every internal register after a reset: zero, except what the BIOS hands over.
+   function bootvalue(adr : integer) return std_logic_vector is
+   begin
+      case adr is
+         when  0     => return x"08000000";  -- PC: ROM entry point
+         when 14     => return x"03007F00";  -- R13 system/user
+         when 24     => return x"03007F00";  -- R13 banked user/system
+         when 34     => return x"03007FA0";  -- R13 IRQ
+         when 37     => return x"03007FE0";  -- R13 supervisor
+         when 46     => return x"000003C0";  -- CPU mixed: system mode (x"F" << 6), ARM, flags clear, IRQ/FIQ unmasked
+         when others => return x"00000000";
+      end case;
+   end function;
+
+   -- A write to an internal register takes three clocks: address and data, the strobe,
+   -- one clock to let the register take it (see eProcRegLoad_gba). The CPU, DMA and timer
+   -- registers have no second register that the reset pulse copies from: they are written
+   -- while the reset is held, at the end of a load and of a reset.
+   signal write_phase     : integer range 0 to 2 := 0;
 
    type tstate is
    (
       IDLE,
       RESET_CLEAR,
       RESET_REGISTER,
-      RESET_BOOTREGS,
+      RESET_FILL,
+      RESET_RELEASE,
       BOOT_CLEAR_NEXT,
       BOOT_CLEAR_WRITE,
       SAVE_WAITJUMP,
@@ -159,9 +163,8 @@ architecture arch of gba_savestates is
       LOAD_WAITSETTLE,
       LOAD_HEADERAMOUNTCHECK,
       LOADINTERNALS_READ,
-      LOADINTERNALS_WRITEFIRST,
-      LOADINTERNALS_SETTLE,
       LOADINTERNALS_WRITE,
+      LOAD_RELEASE,
       LOADREGISTER_READ,
       LOADREGISTER_WRITEFIRST,
       LOADREGISTER_WRITE,
@@ -272,8 +275,6 @@ begin
          end if;
          bus_wait <= '0';
 
-         gb_on_1 <= gb_on;
-         
          registerram_readvalid <= registerram_readen;
 
          case state is
@@ -281,7 +282,9 @@ begin
             when IDLE =>
                savetype_counter <= 0;
                if (gb_on /= gb_on_1) then
-                  -- off: stop with a clean CPU; on: set up everything and start the game
+                  -- off: stop with a clean CPU; on: set up everything and start the game.
+                  -- gb_on_1 follows only here: a change during a sequence is seen after it.
+                  gb_on_1              <= gb_on;
                   state                <= RESET_CLEAR;
                   booting              <= gb_on;
                elsif (gb_bus.ena = '1' and gb_bus.rnw = '0') then
@@ -312,32 +315,48 @@ begin
                   registerram_addr_w   <= to_integer(unsigned(regdefaults(regdefault_counter).addr(9 downto 2)));
                   registerram_we       <= "1111";
                   regdefault_counter   <= regdefault_counter + 1;
-               else
-                  state           <= RESET_BOOTREGS;
-                  bootreg_counter <= 0;
-                  bootreg_phase   <= '0';
-               end if;
-
-            -- one register per two clocks: address and data first, the write strobe one clock later
-            when RESET_BOOTREGS =>
-               if (bootreg_counter < BOOTREGCOUNT) then
-                  if (bootreg_phase = '0') then
-                     internal_bus_out.adr <= std_logic_vector(to_unsigned(bootregs(bootreg_counter).adr, internal_bus_out.adr'length));
-                     internal_bus_out.Din <= bootregs(bootreg_counter).val;
-                     internal_bus_out.rnw <= '0';
-                     bootreg_phase        <= '1';
-                  else
-                     internal_bus_out.ena <= '1';
-                     bootreg_phase        <= '0';
-                     bootreg_counter      <= bootreg_counter + 1;
-                  end if;
                elsif (booting = '1') then
+                  -- clear the RAM first
                   state             <= LOAD_WAITSETTLE;
                   settle            <= 0;
                   loading_savestate <= '1';
                else
-                  state <= IDLE;
-                  reset <= '1';
+                  state       <= RESET_FILL;
+                  reset       <= '1';
+                  count       <= 0;
+                  write_phase <= 0;
+               end if;
+
+            -- all internal registers, with the reset held
+            when RESET_FILL =>
+               reset <= '1';
+               if (count < INTERNALSCOUNT) then
+                  case write_phase is
+                     when 0 =>
+                        internal_bus_out.adr <= std_logic_vector(to_unsigned(count, internal_bus_out.adr'length));
+                        internal_bus_out.Din <= bootvalue(count);
+                        internal_bus_out.rnw <= '0';
+                        write_phase          <= 1;
+                     when 1 =>
+                        internal_bus_out.ena <= '1';
+                        write_phase          <= 2;
+                     when others =>
+                        write_phase          <= 0;
+                        count                <= count + 1;
+                  end case;
+               else
+                  state <= RESET_RELEASE;
+               end if;
+
+            -- the last clock of the reset: the registers that have a second one copy it now
+            when RESET_RELEASE =>
+               state <= IDLE;
+               reset <= '1';
+               if (booting = '1') then
+                  booting           <= '0';
+                  boot_done         <= gb_on;
+                  loading_savestate <= '0';
+                  sleep_savestate   <= '0';
                end if;
 
             when BOOT_CLEAR_NEXT =>
@@ -349,12 +368,10 @@ begin
                   SAVE_BusWriteData <= (others => '0');
                   SAVE_Bus_ena      <= '1';
                else
-                  state             <= IDLE;
-                  reset             <= '1';
-                  booting           <= '0';
-                  boot_done         <= gb_on;
-                  loading_savestate <= '0';
-                  sleep_savestate   <= '0';
+                  state       <= RESET_FILL;
+                  reset       <= '1';
+                  count       <= 0;
+                  write_phase <= 0;
                end if;
 
             when BOOT_CLEAR_WRITE =>
@@ -574,66 +591,71 @@ begin
                   bus_out_active       <= '0';
                   if (bus_out_Dout(63 downto 32) = std_logic_vector(to_unsigned(STATESIZE, 32))) then
                      header_amount        <= unsigned(bus_out_Dout(31 downto 0));
-                     state                <= LOADINTERNALS_READ;
+                     -- IO registers and memories first; the internal registers follow last,
+                     -- when nothing can change them any more before the core runs
+                     state                <= LOADREGISTER_READ;
                      SAVE_BusRnW          <= '0';
-                     bus_out_Adr          <= std_logic_vector(to_unsigned(savestate_address + HEADERCOUNT, 26));
+                     SAVE_BusAddr         <= x"4000000";
+                     registerram_addr_w   <= 0;
+                     bus_out_Adr          <= std_logic_vector(to_unsigned(savestate_address + HEADERCOUNT + INTERNALSCOUNT, 26));
                      bus_out_rnw          <= '1';
                      bus_out_ena          <= '1';
                      bus_out_active       <= '1';
-                     internal_bus_out.adr <= (others => '0');
-                     internal_bus_out.rnw <= '0';
                      count                <= 2;
                      loading_savestate    <= '1';
-                     bus_wait             <= '1';
-                     done_r               <= '0';
                   else
                      state                <= IDLE;
                      sleep_savestate      <= '0';
                   end if;
                end if;
             
+            -- Internal registers: two per entry, each written as in RESET_FILL. The reset
+            -- is held since the last memory entry.
             when LOADINTERNALS_READ =>
+               reset <= '1';
                if (bus_out_done = '1') then
                   bus_out_active       <= '0';
-                  state                <= LOADINTERNALS_WRITEFIRST;
-                  internal_bus_out.Din <= bus_out_Dout(31 downto 0);
-                  internal_bus_out.ena <= '1';
-               end if;
-               
-            when LOADINTERNALS_WRITEFIRST =>
-               if (done_r = '1') then
-                  state                <= LOADINTERNALS_SETTLE;
-                  internal_bus_out.adr <= std_logic_vector(unsigned(internal_bus_out.adr) + 1);
-                  internal_bus_out.Din <= bus_out_Dout(63 downto 32);
-                  bus_wait             <= '1';
-                  done_r               <= '0';
-               end if;
-
-            when LOADINTERNALS_SETTLE =>
                   state                <= LOADINTERNALS_WRITE;
-                  internal_bus_out.ena <= '1';
+                  internal_bus_out.Din <= bus_out_Dout(31 downto 0);
+                  internal_databuffer(63 downto 32) <= bus_out_Dout(63 downto 32);
+                  first_dword          <= '1';
+                  write_phase          <= 1;
+               end if;
 
             when LOADINTERNALS_WRITE =>
-               if (done_r = '1') then
-                  bus_out_Adr <= std_logic_vector(unsigned(bus_out_Adr) + 2);
-                  if (count < INTERNALSCOUNT) then
-                     state          <= LOADINTERNALS_READ;
-                     count          <= count + 2;
-                     bus_out_ena    <= '1';
-                     bus_out_active <= '1';
+               reset <= '1';
+               case write_phase is
+                  when 0 =>
                      internal_bus_out.adr <= std_logic_vector(unsigned(internal_bus_out.adr) + 1);
-                     bus_wait             <= '1';
-                     done_r               <= '0';
-                  else
-                     state              <= LOADREGISTER_READ;
-                     SAVE_BusAddr       <= x"4000000";
-                     registerram_addr_w <= 0;
-                     count              <= 2;
-                     bus_out_ena        <= '1';
-                     bus_out_active     <= '1';
-                  end if;
-               end if;
-               
+                     internal_bus_out.Din <= internal_databuffer(63 downto 32);
+                     write_phase          <= 1;
+                  when 1 =>
+                     internal_bus_out.ena <= '1';
+                     write_phase          <= 2;
+                  when others =>
+                     write_phase          <= 0;
+                     if (first_dword = '1') then
+                        first_dword       <= '0';
+                     elsif (count < INTERNALSCOUNT) then
+                        state                <= LOADINTERNALS_READ;
+                        count                <= count + 2;
+                        bus_out_Adr          <= std_logic_vector(unsigned(bus_out_Adr) + 2);
+                        bus_out_ena          <= '1';
+                        bus_out_active       <= '1';
+                        internal_bus_out.adr <= std_logic_vector(unsigned(internal_bus_out.adr) + 1);
+                     else
+                        state <= LOAD_RELEASE;
+                     end if;
+               end case;
+
+            -- the last clock of the reset, as in RESET_RELEASE
+            when LOAD_RELEASE =>
+               state             <= IDLE;
+               reset             <= '1';
+               loading_savestate <= '0';
+               sleep_savestate   <= '0';
+               load_done         <= '1';
+
             when LOADREGISTER_READ =>
                if (bus_out_done = '1') then
                   bus_out_active       <= '0';
@@ -679,11 +701,14 @@ begin
                   bus_out_ena    <= '1';
                   bus_out_active <= '1';
                else
-                  state             <= IDLE;
-                  reset             <= '1';
-                  loading_savestate <= '0';
-                  sleep_savestate   <= '0';
-                  load_done         <= '1';
+                  state                <= LOADINTERNALS_READ;
+                  reset                <= '1';
+                  bus_out_Adr          <= std_logic_vector(to_unsigned(savestate_address + HEADERCOUNT, 26));
+                  bus_out_ena          <= '1';
+                  bus_out_active       <= '1';
+                  internal_bus_out.adr <= (others => '0');
+                  internal_bus_out.rnw <= '0';
+                  count                <= 2;
                end if;
             
             when LOADMEMORY_READ =>
