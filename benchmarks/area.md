@@ -157,6 +157,10 @@ margins above did not move. Check both when this area changes.
 `tests/boot/tb_state_roundtrip.vhd` wrote the same four states (49,570 entries
 of 64 bits each) with the core before and after the change.
 
+The owner tested the package of this change on a Pocket: a ROM with Memories
+created and loaded, rewind, Reset Core, a Memory made with v0.5.0, Play
+Cartridge with a Memory, sleep and wake all worked.
+
 ### Area synthesis: no gain
 
 `OPTIMIZATION_TECHNIQUE AREA` instead of `SPEED`, measured on 10bd30a.
@@ -234,6 +238,151 @@ hashes of 24 of them). Only the catch-up takes a different number of clocks:
 two per day, hour, minute and second that passed, at most 1 ms (for the 136
 years that fit into the 32 bit timestamp).
 
+The owner tried the package on a Pocket with the three steps of the pull
+request (a game without clock starts, a Pokémon game shows the right time, the
+clock has moved on after the core was closed for a while) and reported that it
+works.
+
+### One adder instead of several: DMA and timers
+
+Quartus does not share an adder between branches that exclude each other.
+`gba_dma_module` stepped each of its two addresses with `addr + 4`, `addr - 4`,
+`addr + 2` and `addr - 2` in four branches, and synthesis built four adders of
+28 bits and a multiplexer for each address, in each of the four channels. The
+module now forms the step first (+4, −4, +2 or −2 as one two's complement
+number) and adds once.
+
+`gba_timer_module` had four sums for its counter and three for the prescale
+counter. It now chooses what to add and has one adder for each. The prescaler
+is 1, 64, 256 or 1024, so the comparison with it looks at the upper bits of the
+prescale counter instead of using a comparator. How the operand is chosen
+matters for the timing, see "A late signal in front of a shared adder" below.
+
+Synthesis, each alone:
+
+| | before | after |
+|---|---|---|
+| `gba_dma`, LUTs | 2,004 | 1,095 |
+| estimate with the DMA change, ALMs | 16,747 | 16,241 |
+| `gba_timer`, LUTs (first version) | 632 | 448 |
+| `gba_timer`, registers | 299 | 291 |
+| estimate with the timer change, ALMs | 16,747 | 16,643 |
+
+No register of the two modules is removed that was not removed before (the
+prescaler border of the timers is gone from the source).
+
+The same pattern is in other modules, see the candidates below. To find it,
+look for a signal that is assigned several different sums.
+
+#### A late signal in front of a shared adder
+
+The first version of the timer chose the operand in one chain of conditions.
+The fit of the three changes (first timer version, seed 12) was green, but the
+sweep showed what the chain cost:
+
+| Seed | ALMs | Setup | Hold | Timing |
+|---|---|---|---|---|
+| 1 | 16,552 | +0.087 | +0.120 | met |
+| 2 | 16,439 | +0.085 | +0.103 | met |
+| 3 | 16,549 | +0.087 | +0.118 | met |
+| 4 | 16,470 | −0.004 | +0.122 | failed |
+| 10 | 16,561 | −0.003 | +0.110 | failed |
+| 12 | 16,502 | +0.110 | +0.118 | met |
+
+The average falls from 16,960 to 16,512 ALMs. But the two failures are paths
+into the timers, from `vram_cycle` in seed 4 and from `new_cycles_out` of the
+CPU in seed 10, both to a bit of `counter`, and in seeds 3, 4 and 10 the
+tightest paths of the core inside the FPGA were timer paths. Before the change
+no timer path was among the 70 tightest of any seed. The DMA paths did not
+move.
+
+The cycles reach the timers late: they come from a register of the CPU or of
+`gba_memorymux` through a multiplexer in `gba_top`. With separate adders they
+went straight into an adder and the conditions chose a result afterwards. In
+the first version a comparison (`new_cycles >= 2`), a subtraction and the
+choice of the operand stood between them and the adder.
+
+The second version keeps one adder per counter and puts one choice in front of
+it: the operand is the cycles (less 2 for a timer that waits for its start, an
+early condition) or a value that is known early. The late conditions (cycles
+valid, at least 2 cycles) only decide whether the sum is stored. The reload at
+a start does not pass the adder. It is also smaller: `gba_timer` 441 to 380
+LUTs, all 23,789 to 23,741 LUTs, estimate 16,141 to 16,059 ALMs.
+
+A version with two adders per counter, one for the cycles alone, came to 606
+LUTs for `gba_timer` and was dropped.
+
+The sweep of the second version:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,368 | −0.070 | +0.095 | 0.087 | failed |
+| 2 | 16,431 | +0.068 | +0.103 | 0.068 | met |
+| 3 | 16,416 | −0.001 | +0.116 | 0.088 | failed |
+| 4 | 16,388 | +0.108 | +0.119 | 0.643 | met |
+| 10 | 16,339 | +0.333 | +0.018 | 0.599 | met |
+| 12 | 16,388 | −0.025 | +0.110 | 0.646 | failed |
+
+The average is 16,388 ALMs (16,960 before the three changes). The timers are
+out of the way: the tightest timer path of any seed has 0.69 ns at 85 °C, and
+none is among the 20 tightest of its seed. Three seeds still fail, each by
+less than 0.1 ns at 0 °C and each somewhere else: at 85 °C the tightest paths
+are inside the CPU in seed 1 (`busaddress` to `prefetch_addcycles`) and seed 3
+(`cpu_mode_old_fiq` to `regs`), and in seed 12 the path from `dma_switch`, the
+register that puts one DMA channel on the bus, to the state of channel 3. That
+path does not pass the new adders. The sweep prints the endpoints at 85 °C
+only, so the failing paths at 0 °C are taken to be the same ones, not read.
+
+Seed 12 was the build seed and fails, so the build moves to **seed 4**: 16,986
+to **16,388 ALMs**, setup +0.108 ns (the output `cram0_oe_n`; the tightest
+path inside the FPGA has 0.62 ns at 85 °C), hold +0.119 ns, SDRAM read setup
+0.643 and read hold 1.308. Seed 10 has more setup slack but only 0.018 ns of
+hold.
+
+With every fit so far one to three of the six seeds fail, and not the same
+ones: the fitter stops when timing is met, so a seed that passes says little
+about the next netlist. Each change of the RTL needs its own sweep.
+
+### Wave memory of sound channel 3 in LUT RAM
+
+The 2 × 32 samples of 4 bits sat in 256 registers with a multiplexer over all
+of them for reading. They are now a memory of 8 words of 32 bits in LUT RAM
+(`ramstyle` "MLAB"; Quartus infers an `altdpram`). A word is one of the four
+wave registers of a bank and is written at once; the memory is read without a
+clock, so the sample arrives in the same clock as before.
+
+Synthesis of the three changes together, 2e454c3 against the changes:
+
+| | before | after |
+|---|---|---|
+| `gba_dma`, LUTs | 1,979 | 1,105 |
+| `gba_timer`, LUTs | 641 | 380 |
+| `gba_sound_ch3`, LUTs | 317 | 277 |
+| `gba_sound_ch3`, registers | 515 | 259 |
+| all, LUTs | 24,861 | 23,741 |
+| all, registers | 19,273 | 19,019 |
+| MLAB memory bits | 1,024 | 1,280 |
+| estimate, ALMs | 16,763 | 16,059 |
+
+The behaviour did not change. `tests/trace` has a bench for each of the three
+modules that drives it with random traffic and writes every change of the
+outputs, and of the internal addresses and counters, to a file. The old and the
+new module gave the same file for 40 sequences of 400,000 clocks each for the
+DMA (more than a million transfers) and for the timers, and for 6.3 million
+clocks of channel 3. `run.py`
+keeps the hashes of four sequences each, recorded with the old modules.
+
+Versions with one deliberate error each (a wrong step, a wrong prescaler, a
+swapped sample and so on) show what the benches notice: 7 of 7 in the DMA, the
+one in channel 3, and 16 of 19 in the second version of the timers. One error
+in the first version of the timers was only noticed after the bench was made
+to repeat a start just before cycles arrive. The three that pass sit in the
+branch for a timer that counts up and counts cycles at once. No timer of the
+core reaches it: only timer 0 counts cycles with the count-up bit set, and its
+count-up input is tied to 0. With timer 0 wired to the ticks of timer 3 for
+the test, the old and the new module gave the same file for 12 sequences and
+the three errors were noticed.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
@@ -251,10 +400,13 @@ Estimates from reading the code and the table above, not measured.
 
 | Candidate | Size today | Idea | Risk |
 |---|---|---|---|
-| `gba_timer` | 638 LUTs | Each timer adds up to several cycles per step with its own adder and compare. | Medium: timer accuracy shows in music and game speed. |
+| CPU: address of a data transfer | 7 adders of 32 bits | `busaddress` is assigned `+ busaddmod`, `- busaddmod`, `+ 4`, `- 4` and a block start in separate branches of `gba_cpu`. One adder with a chosen operand, as in the DMA. | Medium: the CPU decides the timing, so it needs a sweep. It also needs a trace bench first. |
+| CPU: program counter and ALU | about 8 adders of 32 bits | `PC + 2`, `PC + 4`, `new_pc + 2`, `new_pc + 4`; the ALU has `op1 + op2` and `op1 + op2 + 1`, `op1 - op2` and `op1 - op2 - 1` as separate sums instead of one adder with a carry. | Medium, as above. |
+| Picture: tile and pixel addresses | several adders of 15 to 19 bits | `pixeladdr_calc` in `gba_drawer_obj` has six sums, `pixeladdr` in `gba_drawer_mode0` five. | Medium: every picture depends on it; `tests/video` compares pictures. |
+| Sound: cycle counters | adders of 17 to 24 bits | `soundcycles_*` in the four channels count up and subtract a constant in separate sums. | Low, small gain. |
 | Shift registers in RAM | 150 registers | Tried in synthesis with `AUTO_SHIFT_REGISTER_RECOGNITION AUTO` as an instance assignment for `video_adapter` and `gba_gpu_drawer` only: two pipelines move into RAM, 150 registers fewer, the estimate rises by 26 ALMs. Not fitted. | Low gain for 2 M10K blocks and a change in the picture pipelines. |
 | `data_unloader` | 159 LUTs, 519 registers | It only serves the 16 bytes of the `.rtc` file now, through two FIFOs kept in registers. | High: `quartus-resource-budget.json` records that these queues went back to registers on purpose, and the path can only be proven on a Pocket. |
-| `gba_sound_ch3` wave RAM | 515 registers | 2 × 32 samples of 4 bits sit in flip flops; a small RAM would do. | Medium. |
+| Reading the savestate words | 1,460 LUTs, 84 registers | Measured, not estimated: with the read data of `gba_savestates` tied to 0, synthesis of the tree with the three changes above goes from 23,741 to 22,281 LUTs and the estimate from 16,059 to 15,201 ALMs. About 67 words of 32 bits from all modules share one bus, and each module puts its words on it with a selector of its own. Reading by address through one multiplexer per module, or through a read port the module already has, would give part of this back. | Medium: Memories and rewind read every word; the trace benches and `tests/boot` compare them. |
 | Rest of the savestate copies | 136 registers | Same change as PR 43 for the smaller registers (GPU position, sound, GPIO). | Low, small gain. |
 | `save_snapshot` | 506 LUTs | Two CRC32 units; one could serve both checks in turn. | Medium: guards cartridge saves. |
 | `screen_overlay` | about 80 LUTs | A divider and a modulo for the layout; constants or a counter would do. | Low. |
