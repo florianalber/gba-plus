@@ -255,7 +255,8 @@ number) and adds once.
 `gba_timer_module` had four sums for its counter and three for the prescale
 counter. It now chooses what to add and has one adder for each. The prescaler
 is 1, 64, 256 or 1024, so the comparison with it looks at the upper bits of the
-prescale counter instead of using a comparator.
+prescale counter instead of using a comparator. How the operand is chosen
+matters for the timing, see "A late signal in front of a shared adder" below.
 
 Synthesis, each alone:
 
@@ -263,7 +264,7 @@ Synthesis, each alone:
 |---|---|---|
 | `gba_dma`, LUTs | 2,004 | 1,095 |
 | estimate with the DMA change, ALMs | 16,747 | 16,241 |
-| `gba_timer`, LUTs | 632 | 448 |
+| `gba_timer`, LUTs (first version) | 632 | 448 |
 | `gba_timer`, registers | 299 | 291 |
 | estimate with the timer change, ALMs | 16,747 | 16,643 |
 
@@ -272,6 +273,44 @@ prescaler border of the timers is gone from the source).
 
 The same pattern is in other modules, see the candidates below. To find it,
 look for a signal that is assigned several different sums.
+
+#### A late signal in front of a shared adder
+
+The first version of the timer chose the operand in one chain of conditions.
+The fit of the three changes (first timer version, seed 12) was green, but the
+sweep showed what the chain cost:
+
+| Seed | ALMs | Setup | Hold | Timing |
+|---|---|---|---|---|
+| 1 | 16,552 | +0.087 | +0.120 | met |
+| 2 | 16,439 | +0.085 | +0.103 | met |
+| 3 | 16,549 | +0.087 | +0.118 | met |
+| 4 | 16,470 | −0.004 | +0.122 | failed |
+| 10 | 16,561 | −0.003 | +0.110 | failed |
+| 12 | 16,502 | +0.110 | +0.118 | met |
+
+The average falls from 16,960 to 16,512 ALMs. But the two failures are paths
+into the timers, from `vram_cycle` in seed 4 and from `new_cycles_out` of the
+CPU in seed 10, both to a bit of `counter`, and in seeds 3, 4 and 10 the
+tightest paths of the core inside the FPGA were timer paths. Before the change
+no timer path was among the 70 tightest of any seed. The DMA paths did not
+move.
+
+The cycles reach the timers late: they come from a register of the CPU or of
+`gba_memorymux` through a multiplexer in `gba_top`. With separate adders they
+went straight into an adder and the conditions chose a result afterwards. In
+the first version a comparison (`new_cycles >= 2`), a subtraction and the
+choice of the operand stood between them and the adder.
+
+The second version keeps one adder per counter and puts one choice in front of
+it: the operand is the cycles (less 2 for a timer that waits for its start, an
+early condition) or a value that is known early. The late conditions (cycles
+valid, at least 2 cycles) only decide whether the sum is stored. The reload at
+a start does not pass the adder. It is also smaller: `gba_timer` 441 to 380
+LUTs, all 23,789 to 23,741 LUTs, estimate 16,141 to 16,059 ALMs.
+
+A version with two adders per counter, one for the cycles alone, came to 606
+LUTs for `gba_timer` and was dropped.
 
 ### Wave memory of sound channel 3 in LUT RAM
 
@@ -285,14 +324,14 @@ Synthesis of the three changes together, 2e454c3 against the changes:
 
 | | before | after |
 |---|---|---|
-| `gba_dma`, LUTs | 1,979 | 1,098 |
-| `gba_timer`, LUTs | 641 | 441 |
-| `gba_sound_ch3`, LUTs | 317 | 275 |
+| `gba_dma`, LUTs | 1,979 | 1,105 |
+| `gba_timer`, LUTs | 641 | 380 |
+| `gba_sound_ch3`, LUTs | 317 | 277 |
 | `gba_sound_ch3`, registers | 515 | 259 |
-| all, LUTs | 24,861 | 23,789 |
-| all, registers | 19,273 | 19,020 |
+| all, LUTs | 24,861 | 23,741 |
+| all, registers | 19,273 | 19,019 |
 | MLAB memory bits | 1,024 | 1,280 |
-| estimate, ALMs | 16,763 | 16,141 |
+| estimate, ALMs | 16,763 | 16,059 |
 
 The behaviour did not change. `tests/trace` has a bench for each of the three
 modules that drives it with random traffic and writes every change of the
@@ -300,11 +339,18 @@ outputs, and of the internal addresses and counters, to a file. The old and the
 new module gave the same file for 40 sequences of 400,000 clocks each for the
 DMA (more than a million transfers) and for the timers, and for 6.3 million
 clocks of channel 3. `run.py`
-keeps the hashes of four sequences each, recorded with the old modules. Of 19
-versions with one deliberate error each (a wrong step, a wrong prescaler, a
-swapped sample and so on), the benches noticed all; one error in the timers
-was only noticed after the bench was made to repeat a start just before cycles
-arrive.
+keeps the hashes of four sequences each, recorded with the old modules.
+
+Versions with one deliberate error each (a wrong step, a wrong prescaler, a
+swapped sample and so on) show what the benches notice: 7 of 7 in the DMA, the
+one in channel 3, and 16 of 19 in the second version of the timers. One error
+in the first version of the timers was only noticed after the bench was made
+to repeat a start just before cycles arrive. The three that pass sit in the
+branch for a timer that counts up and counts cycles at once. No timer of the
+core reaches it: only timer 0 counts cycles with the count-up bit set, and its
+count-up input is tied to 0. With timer 0 wired to the ticks of timer 3 for
+the test, the old and the new module gave the same file for 12 sequences and
+the three errors were noticed.
 
 ## Other cores
 

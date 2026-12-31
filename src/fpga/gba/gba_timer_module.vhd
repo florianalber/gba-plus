@@ -56,7 +56,21 @@ architecture arch of gba_timer_module is
    signal prescale_full    : std_logic;
    signal minus_border     : unsigned(10 downto 0);
    signal counts_cycles    : std_logic;
+   signal start_write      : std_logic;
+   signal running          : std_logic;
+   signal count_up         : std_logic;
+   signal cycles_start     : std_logic;
    signal cycles_less_2    : unsigned(7 downto 0);
+   signal counter_late     : unsigned(7 downto 0);
+   signal counter_early    : unsigned(16 downto 0);
+   signal counter_take     : std_logic;
+   signal counter_term     : unsigned(16 downto 0);
+   signal counter_sum      : unsigned(16 downto 0);
+   signal prescale_start   : std_logic;
+   signal prescale_late    : unsigned(7 downto 0);
+   signal prescale_take    : std_logic;
+   signal prescale_term    : unsigned(10 downto 0);
+   signal prescale_sum     : unsigned(10 downto 0);
    signal timer_on         : std_logic := '0';
    signal timer_on_next    : std_logic := '0';
    
@@ -96,20 +110,32 @@ begin
                     to_unsigned(16#400#, 11);
 
    counts_cycles <= '1' when (H_Count_up = "0" or index = 0) else '0';
-   cycles_less_2 <= new_cycles - 2;
+   start_write   <= '1' when (H_Timer_Start_Stop_written = '1' and loading_savestate = '0' and H_Timer_Start_Stop = "1" and timer_on = '0') else '0';
+   running       <= timer_on and timer_on_next;
+   count_up      <= '1' when (H_Count_up = "1" and countup_in = '1') else '0';
 
-   -- Counter and prescale counter have one adder each. The process only chooses
-   -- what is added; a later choice replaces an earlier one, as the assignments
-   -- to the counters themselves did before.
+   -- Counter and prescale counter have one adder each. The cycles arrive late in
+   -- the clock period, so on their way to the adder stands only the choice
+   -- between them and the other operand, which is known early. Whether the sum
+   -- is stored is decided beside the adder, in the process.
+   -- A timer that waits for its start counts the cycles from the third on.
+   cycles_less_2   <= new_cycles - 2;
+   cycles_start    <= '1' when (timer_on_next = '1' and new_cycles >= 2) else '0';
+
+   counter_late    <= new_cycles when running = '1' else cycles_less_2;
+   counter_early   <= to_unsigned(1, 17) when (count_up = '1' or prescale_full = '1') else
+                      '1' & unsigned(L_Counter_Reload); -- less 16#10000#, which is the same as plus 16#10000# in 17 bits
+   counter_take    <= '1' when (running = '0' or (count_up = '0' and counts_cycles = '1' and new_cycles_valid = '1')) else '0';
+   counter_term    <= resize(counter_late, 17) when counter_take = '1' else counter_early;
+   counter_sum     <= counter + counter_term;
+
+   prescale_start  <= (not running) or count_up;
+   prescale_late   <= cycles_less_2 when prescale_start = '1' else new_cycles;
+   prescale_take   <= '1' when (prescale_start = '1' or (counts_cycles = '1' and new_cycles_valid = '1')) else '0';
+   prescale_term   <= resize(prescale_late, 11) when prescale_take = '1' else minus_border;
+   prescale_sum    <= prescalecounter + prescale_term;
+
    process (clk100)
-      variable counter_write  : std_logic;
-      variable counter_clear  : std_logic;
-      variable counter_term   : unsigned(16 downto 0);
-      variable counter_base   : unsigned(16 downto 0);
-      variable prescale_write : std_logic;
-      variable prescale_clear : std_logic;
-      variable prescale_term  : unsigned(10 downto 0);
-      variable prescale_base  : unsigned(10 downto 0);
    begin
       if rising_edge(clk100) then
       
@@ -127,24 +153,9 @@ begin
             end if;
       
          elsif (gb_on = '1') then
-
-            counter_write  := '0';
-            counter_clear  := '0';
-            counter_term   := to_unsigned(1, 17);
-            prescale_write := '0';
-            prescale_clear := '0';
-            prescale_term  := resize(new_cycles, 11);
          
             -- set_settings
             if (H_Timer_Start_Stop_written = '1' and loading_savestate = '0') then
-               if (H_Timer_Start_Stop = "1" and timer_on = '0') then
-                  counter_write  := '1';
-                  counter_clear  := '1';
-                  counter_term   := '0' & unsigned(L_Counter_Reload);
-                  prescale_write := '1';
-                  prescale_clear := '1';
-                  prescale_term  := (others => '0');
-               end if;
                timer_on_next <= H_Timer_Start_Stop(H_Timer_Start_Stop'left);
             end if;
             
@@ -154,67 +165,48 @@ begin
             
             if (new_cycles_valid = '1') then
                timer_on <= timer_on_next;
-               if (timer_on_next = '1' and new_cycles >= 2 and counts_cycles = '1') then
-                  if (H_Prescaler = "00") then
-                     counter_write  := '1';
-                     counter_clear  := '0';
-                     counter_term   := resize(cycles_less_2, 17);
-                  else
-                     prescale_write := '1';
-                     prescale_clear := '0';
-                     prescale_term  := resize(cycles_less_2, 11);
-                  end if;
-               end if;
             end if;
-         
-            if (timer_on = '1' and timer_on_next = '1') then
-               if (H_Count_up = "1" and countup_in = '1') then
-                  counter_write  := '1';
-                  counter_clear  := '0';
-                  counter_term   := to_unsigned(1, 17);
-               elsif (counts_cycles = '1' and new_cycles_valid = '1') then
+
+            if (running = '1' and count_up = '1') then
+            
+               counter <= counter_sum;
+               if (new_cycles_valid = '1' and counts_cycles = '1' and cycles_start = '1' and H_Prescaler /= "00") then
+                  prescalecounter <= prescale_sum;
+               end if;
+               
+            elsif (running = '1') then
+            
+               if (counts_cycles = '1' and new_cycles_valid = '1') then
                   if (H_Prescaler = "00") then
-                     counter_write  := '1';
-                     counter_clear  := '0';
-                     counter_term   := resize(new_cycles, 17);
+                     counter <= counter_sum;
                   else
-                     prescale_write := '1';
-                     prescale_clear := '0';
-                     prescale_term  := resize(new_cycles, 11);
+                     prescalecounter <= prescale_sum;
                   end if;
                elsif (prescale_full = '1') then
-                  prescale_write := '1';
-                  prescale_clear := '0';
-                  prescale_term  := minus_border;
-                  counter_write  := '1';
-                  counter_clear  := '0';
-                  counter_term   := to_unsigned(1, 17);
+                  prescalecounter <= prescale_sum;
+                  counter         <= counter_sum;
                elsif (counter(16) = '1') then
-                  -- less 16#10000#, which is the same as plus 16#10000# in 17 bits
-                  counter_write  := '1';
-                  counter_clear  := '0';
-                  counter_term   := '1' & unsigned(L_Counter_Reload);
-                  tick           <= '1';
+                  counter <= counter_sum;
+                  tick    <= '1';
                   if (H_Timer_IRQ_Enable = "1") then
                      IRP_Timer <= '1';
                   end if;
                end if;
-            end if;
-
-            counter_base := counter;
-            if (counter_clear = '1') then
-               counter_base := (others => '0');
-            end if;
-            if (counter_write = '1') then
-               counter <= counter_base + counter_term;
-            end if;
-
-            prescale_base := prescalecounter;
-            if (prescale_clear = '1') then
-               prescale_base := (others => '0');
-            end if;
-            if (prescale_write = '1') then
-               prescalecounter <= prescale_base + prescale_term;
+               
+            else
+            
+               if (start_write = '1') then
+                  counter         <= '0' & unsigned(L_Counter_Reload);
+                  prescalecounter <= (others => '0');
+               end if;
+               if (new_cycles_valid = '1' and counts_cycles = '1' and cycles_start = '1') then
+                  if (H_Prescaler = "00") then
+                     counter <= counter_sum;
+                  else
+                     prescalecounter <= prescale_sum;
+                  end if;
+               end if;
+               
             end if;
             
          end if;
