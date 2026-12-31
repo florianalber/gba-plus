@@ -312,6 +312,37 @@ LUTs, all 23,789 to 23,741 LUTs, estimate 16,141 to 16,059 ALMs.
 A version with two adders per counter, one for the cycles alone, came to 606
 LUTs for `gba_timer` and was dropped.
 
+The sweep of the second version:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,368 | −0.070 | +0.095 | 0.087 | failed |
+| 2 | 16,431 | +0.068 | +0.103 | 0.068 | met |
+| 3 | 16,416 | −0.001 | +0.116 | 0.088 | failed |
+| 4 | 16,388 | +0.108 | +0.119 | 0.643 | met |
+| 10 | 16,339 | +0.333 | +0.018 | 0.599 | met |
+| 12 | 16,388 | −0.025 | +0.110 | 0.646 | failed |
+
+The average is 16,388 ALMs (16,960 before the three changes). The timers are
+out of the way: the tightest timer path of any seed has 0.69 ns at 85 °C, and
+none is among the 20 tightest of its seed. Three seeds still fail, each by
+less than 0.1 ns at 0 °C and each somewhere else: at 85 °C the tightest paths
+are inside the CPU in seed 1 (`busaddress` to `prefetch_addcycles`) and seed 3
+(`cpu_mode_old_fiq` to `regs`), and in seed 12 the path from `dma_switch`, the
+register that puts one DMA channel on the bus, to the state of channel 3. That
+path does not pass the new adders. The sweep prints the endpoints at 85 °C
+only, so the failing paths at 0 °C are taken to be the same ones, not read.
+
+Seed 12 was the build seed and fails, so the build moves to **seed 4**: 16,986
+to **16,388 ALMs**, setup +0.108 ns (the output `cram0_oe_n`; the tightest
+path inside the FPGA has 0.62 ns at 85 °C), hold +0.119 ns, SDRAM read setup
+0.643 and read hold 1.308. Seed 10 has more setup slack but only 0.018 ns of
+hold.
+
+With every fit so far one to three of the six seeds fail, and not the same
+ones: the fitter stops when timing is met, so a seed that passes says little
+about the next netlist. Each change of the RTL needs its own sweep.
+
 ### Wave memory of sound channel 3 in LUT RAM
 
 The 2 × 32 samples of 4 bits sat in 256 registers with a multiplexer over all
@@ -375,6 +406,7 @@ Estimates from reading the code and the table above, not measured.
 | Sound: cycle counters | adders of 17 to 24 bits | `soundcycles_*` in the four channels count up and subtract a constant in separate sums. | Low, small gain. |
 | Shift registers in RAM | 150 registers | Tried in synthesis with `AUTO_SHIFT_REGISTER_RECOGNITION AUTO` as an instance assignment for `video_adapter` and `gba_gpu_drawer` only: two pipelines move into RAM, 150 registers fewer, the estimate rises by 26 ALMs. Not fitted. | Low gain for 2 M10K blocks and a change in the picture pipelines. |
 | `data_unloader` | 159 LUTs, 519 registers | It only serves the 16 bytes of the `.rtc` file now, through two FIFOs kept in registers. | High: `quartus-resource-budget.json` records that these queues went back to registers on purpose, and the path can only be proven on a Pocket. |
+| Reading the savestate words | 1,460 LUTs, 84 registers | Measured, not estimated: with the read data of `gba_savestates` tied to 0, synthesis of the tree with the three changes above goes from 23,741 to 22,281 LUTs and the estimate from 16,059 to 15,201 ALMs. About 67 words of 32 bits from all modules share one bus, and each module puts its words on it with a selector of its own. Reading by address through one multiplexer per module, or through a read port the module already has, would give part of this back. | Medium: Memories and rewind read every word; the trace benches and `tests/boot` compare them. |
 | Rest of the savestate copies | 136 registers | Same change as PR 43 for the smaller registers (GPU position, sound, GPIO). | Low, small gain. |
 | `save_snapshot` | 506 LUTs | Two CRC32 units; one could serve both checks in turn. | Medium: guards cartridge saves. |
 | `screen_overlay` | about 80 LUTs | A divider and a modulo for the layout; constants or a counter would do. | Low. |
