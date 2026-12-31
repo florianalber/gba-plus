@@ -124,9 +124,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The regressions job finishes long before the fitter does; poll
-          # briefly in case it was queued late, then insist on success.
-          for attempt in $(seq 1 60); do
+          # The regressions job usually finishes before the fitter does, but
+          # it took between 19 and 37 minutes on the same commit range while
+          # a compile takes 15. Wait up to an hour, then insist on success.
+          for attempt in $(seq 1 180); do
             read -r status conclusion < <(gh api \
               "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs" \
               --jq '.jobs[] | select(.name == "regressions") | "\(.status) \(.conclusion)"')
