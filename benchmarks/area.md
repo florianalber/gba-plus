@@ -439,6 +439,23 @@ each (a wrong carry, a subtraction that adds, a wrong step or direction of the
 address, the wrong register in the shared read), all were noticed, nine of
 them in both of two sequences and three in one.
 
+The sweep:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,231 | +0.087 | +0.079 | 0.087 | met |
+| 2 | 16,216 | +0.086 | +0.071 | 0.086 | met |
+| 3 | 16,223 | +0.087 | +0.118 | 0.087 | met |
+| 4 | 16,225 | +0.040 | +0.118 | 0.648 | met |
+| 10 | 16,311 | +0.274 | +0.119 | 0.640 | met |
+| 12 | 16,261 | +0.211 | +0.118 | 0.608 | met |
+
+All six seeds meet timing, for the first time in these sweeps, and the average
+falls from 16,388 to 16,245 ALMs. Seed 4, the build seed, keeps only 0.040 ns
+of setup, on a path inside the SDRAM controller (`state` to `sd_addr`). The
+build moves to **seed 10**, which has the most slack on both sides: 16,388 to
+**16,311 ALMs**, setup +0.274 ns (the output `cram0_ub_n`), hold +0.119 ns.
+
 Tried in the CPU and not adopted:
 
 | Change | all, LUTs | registers | estimate, ALMs | Why not |
@@ -464,7 +481,7 @@ Estimates from reading the code and the table above, not measured.
 
 | Candidate | Size today | Idea | Risk |
 |---|---|---|---|
-| Picture: tile and pixel addresses | several adders of 15 to 19 bits | `pixeladdr_calc` in `gba_drawer_obj` has six sums, `pixeladdr` in `gba_drawer_mode0` five. | Medium: every picture depends on it; `tests/video` compares pictures. |
+| Picture: tile and pixel addresses | `gba_drawer_obj` 2,009 LUTs, `gba_drawer_mode0` 4 × 230 LUTs | Measured in synthesis on the tree with the CPU change (23,404 LUTs, estimate 15,772 ALMs). One sum each for the address of a line and of a pixel in `gba_drawer_obj`: 23,370 LUTs, estimate 15,756; not adopted. The offset in a tile put together from bits and added once in `gba_drawer_mode0`: 23,230 LUTs over its four instances, estimate 15,749. | Medium: every picture depends on it; `tests/video` compares pictures. |
 | Sound: cycle counters | adders of 17 to 24 bits | `soundcycles_*` in the four channels count up and subtract a constant in separate sums. | Low, small gain. |
 | Shift registers in RAM | 150 registers | Tried in synthesis with `AUTO_SHIFT_REGISTER_RECOGNITION AUTO` as an instance assignment for `video_adapter` and `gba_gpu_drawer` only: two pipelines move into RAM, 150 registers fewer, the estimate rises by 26 ALMs. Not fitted. | Low gain for 2 M10K blocks and a change in the picture pipelines. |
 | `data_unloader` | 159 LUTs, 519 registers | It only serves the 16 bytes of the `.rtc` file now, through two FIFOs kept in registers. | High: `quartus-resource-budget.json` records that these queues went back to registers on purpose, and the path can only be proven on a Pocket. |
