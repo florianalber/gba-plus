@@ -1,18 +1,20 @@
 // Time of day and play time for the text in the corner of the game
-// (screen_overlay.sv, menu "Time Display").
+// (screen_overlay.sv, menu "Show Time").
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Three clocks, all counted here from the Pocket's 74.25 MHz:
 //
-//   Clock         the time of day. The Pocket tells it once, when the core
-//                 starts (host command 0x0090); from there the core counts.
-//   Session Time  how long the game has run since the core was started.
-//   Total Time    the same, added up over all sessions of a game. It lives in
-//                 a file of 16 bytes next to the save (a nonvolatile data
-//                 slot): the Pocket writes the file into the record below
-//                 before the game starts and reads the record back when the
-//                 core is quit, the Pocket goes to sleep or is switched off.
+//   Clock            the time of day. The Pocket tells it once, when the
+//                    core starts (host command 0x0090); from there the core
+//                    counts.
+//   This Session     how long the game has run since the core was started.
+//   Total Play Time  the same, added up over all sessions of a game. It lives
+//                    in a file of 16 bytes next to the save (a nonvolatile
+//                    data slot): the Pocket writes the file into the record
+//                    below before the game starts and reads the record back
+//                    when the core is quit, the Pocket goes to sleep or is
+//                    switched off.
 //
 // Play time only runs while "running" is high: a game is out of reset and the
 // Pocket's menu is closed. All counters are kept in decimal digits (BCD), so

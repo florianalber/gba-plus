@@ -2,6 +2,23 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
+## Unreleased
+
+Not yet tested on a Pocket: Fill Screen.
+
+### Changed
+
+- **A menu that says what it does.** Three settings have new names:
+  **CPU Turbo** is **Reduce Slowdown**, **Time Display** is **Show Time**
+  (with the options This Session and Total Play Time) and **Solar Sensor** is
+  **Boktai Sunlight**. They keep the values you had set.
+- **Fill Screen** (Off, On) replaces **Screen Format** and **Dock Format**.
+  On stretches the picture over the whole screen of the Pocket, and to 16:9
+  on a TV in the Dock, so one setting fits both places. The 4:3 format is
+  gone. Fill Screen starts at Off, whatever the two old settings were.
+- **Every setting explained.** The core's info text on the Pocket and the
+  settings table in the README say in one line what each setting does.
+
 ## v0.6.0
 
 Not yet tested on a Pocket, in simulation only: the link cable, the save

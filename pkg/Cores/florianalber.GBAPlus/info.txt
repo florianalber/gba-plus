@@ -3,16 +3,23 @@ GBA Plus
 Open-source Game Boy Advance FPGA core for Analogue Pocket.
 Fork of K3V GBA (https://github.com/K3v-68/k3v-gba).
 
-Adds rewind (hold X, about 15 seconds back), fast forward throttled to
-2x or 3x, 0.5x slow motion, CPU turbo, macros (Select + X), GBA cartridges
-from the Pocket's slot with a copy of their save on the SD card, the solar,
-gyro and tilt games on buttons, screen formats (4:3, fill, 16:9 on the
-Dock), a clock or play time in the picture, rumble for ROM files through a
-DS Rumble Pak in the slot, automatic RTC detection, phase-locked video with
-less input lag, protection against corrupted saves on exit and datasheet
-SDRAM timing.
-Also includes K3V's RTC, save states, sleep, display modes and link cable
-for two players.
+Buttons: hold X to rewind (about 15 seconds), Y is fast forward,
+Select + X starts or stops a macro.
+
+Settings:
+* Fast Forward Mode: fast forward while Y is held, or Y switches it
+* Fast Forward Speed: speed on Y, 0.5x is slow motion
+* Reduce Slowdown: a faster CPU for games that stutter
+* Picture Brightness: darker than the lowest step of the Pocket
+* Fill Screen: stretches the picture over the whole screen or TV
+* Show Time: clock or play time in the top left corner
+* Boktai Sunlight: light on the solar sensor of the Boktai games
+* Protect Cartridge Save: never writes to the save chip of a
+  cartridge, so the game cannot save while it is on
+
+Also: GBA cartridges from the slot with a copy of their save on the SD
+card, link cable for two players, gyro and tilt games on buttons, rumble
+through a DS Rumble Pak, automatic RTC, save states, sleep.
 
 Not supported: link cable for more than two players, GameCube link and
 wireless adapter, fast-forward and slow-motion audio, button turbo.
@@ -20,5 +27,4 @@ wireless adapter, fast-forward and slow-motion audio, button turbo.
 Source and issue tracker:
 https://github.com/florianalber/gba-plus
 
-Third-party components retain their original licenses and notices. See LICENSE
-and NOTICE in the source repository.
+See LICENSE and NOTICE in the source repository for third-party code.

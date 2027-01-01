@@ -54,7 +54,7 @@ module video_adapter (
     input  wire [23:0] time_txt,      // 4 bits each, first in the top bits: 0-9, 10 = ":"
 
     // clk_vid domain: which entry of video.json "scaler_modes" the Pocket scales the picture
-    // with (menu "Screen Format" and "Dock Format"). All entries are 240x160; they differ in
+    // with (menu "Fill Screen"). All entries are 240x160; they differ in
     // the shape the picture is stretched to.
     input  wire [2:0]  scaler_slot,
 

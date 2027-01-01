@@ -55,7 +55,7 @@
         ]
       },
       {
-        "name": "CPU Turbo",
+        "name": "Reduce Slowdown",
         "id": 34,
         "type": "list",
         "enabled": true,
@@ -107,8 +107,8 @@
         ]
       },
       {
-        "name": "Screen Format",
-        "id": 36,
+        "name": "Fill Screen",
+        "id": 39,
         "type": "list",
         "enabled": true,
         "address": "0xA8",
@@ -117,41 +117,17 @@
         "defaultval": 0,
         "options": [
           {
-            "name": "3:2 (Original)",
+            "name": "Off",
             "value": 0
           },
           {
-            "name": "4:3",
-            "value": 1
-          },
-          {
-            "name": "Fill",
-            "value": 2
-          }
-        ]
-      },
-      {
-        "name": "Dock Format",
-        "id": 37,
-        "type": "list",
-        "enabled": true,
-        "address": "0xAC",
-        "persist": true,
-        "writeonly": true,
-        "defaultval": 0,
-        "options": [
-          {
-            "name": "3:2 (Original)",
-            "value": 0
-          },
-          {
-            "name": "16:9",
+            "name": "On",
             "value": 1
           }
         ]
       },
       {
-        "name": "Time Display",
+        "name": "Show Time",
         "id": 38,
         "type": "list",
         "enabled": true,
@@ -169,17 +145,17 @@
             "value": 1
           },
           {
-            "name": "Session Time",
+            "name": "This Session",
             "value": 2
           },
           {
-            "name": "Total Time",
+            "name": "Total Play Time",
             "value": 3
           }
         ]
       },
       {
-        "name": "Solar Sensor",
+        "name": "Boktai Sunlight",
         "id": 35,
         "type": "list",
         "enabled": true,

@@ -2033,11 +2033,10 @@ reg ff_toggle = 0;          // 0 = Hold, 1 = Toggle
 reg [1:0] ff_speed = 2'd1;  // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg cart_protect = 0;       // 1 = never write to the cartridge's save chip
 reg [2:0] brightness = 3'd0; // 0 = 100 %, 1 = 50 %, 2 = 25 %, 3 = 10 %, 4 = 5 % (picture_dim.sv)
-reg cpu_turbo = 0;          // 1 = the CPU runs as fast as it can, picture and sound keep their speed
-reg [2:0] solar_level = 3'd4; // light on the solar sensor of Boktai: 0 = dark .. 7 = full sun
-reg [1:0] screen_fmt = 2'd0; // shape of the picture on the Pocket: 0 = 3:2, 1 = 4:3, 2 = fill the screen
-reg dock_fmt = 0;           // shape of the picture on a TV: 0 = 3:2, 1 = 16:9
-reg [1:0] time_mode = 2'd0; // text in the corner: 0 = none, 1 = clock, 2 = session time, 3 = total time
+reg cpu_turbo = 0;          // "Reduce Slowdown": 1 = the CPU runs as fast as it can, picture and sound keep their speed
+reg [2:0] solar_level = 3'd4; // "Boktai Sunlight": light on the solar sensor of Boktai: 0 = dark .. 7 = full sun
+reg fill_screen = 0;        // "Fill Screen": 1 = the picture is stretched over the whole screen (Pocket or TV)
+reg [1:0] time_mode = 2'd0; // "Show Time", text in the corner: 0 = none, 1 = clock, 2 = this session, 3 = total play time
 
 
 reg [13:0] reset_counter = 0;
@@ -2060,26 +2059,28 @@ always @(posedge clk_74a) begin
         32'h90: ff_speed       <= bridge_wr_data[1:0];
         32'hA0: cpu_turbo      <= bridge_wr_data[0];
         32'hA4: solar_level    <= bridge_wr_data[2:0];
-        32'hA8: screen_fmt     <= bridge_wr_data[1:0];
-        32'hAC: dock_fmt       <= bridge_wr_data[0];
+        32'hA8: fill_screen    <= bridge_wr_data[0];
         32'hB0: time_mode      <= bridge_wr_data[1:0];
         endcase
     end
 end
 
-// Screen format: the entries of video.json "scaler_modes" are the same picture
-// stretched to 3:2 (0), 4:3 (1), the Pocket's 10:9 screen (2) and 16:9 (3).
-// The Pocket tells whether it sits in the Dock (0x00B2); each place has its
-// own setting, because a shape that fills one screen is lost on the other.
-reg [2:0] scaler_slot = 3'd0;
+// "Fill Screen": the entries of video.json "scaler_modes" are the same picture
+// in the GBA's own 3:2, stretched over the Pocket's 10:9 screen and stretched
+// to 16:9 for a TV. The Pocket tells whether it sits in the Dock (0x00B2), so
+// one setting fills whichever screen is in use. scripts/validate_project.py
+// checks these numbers against video.json.
+localparam [2:0] SLOT_ORIGINAL    = 3'd0;   // 3:2
+localparam [2:0] SLOT_FILL_POCKET = 3'd1;   // 10:9
+localparam [2:0] SLOT_FILL_DOCK   = 3'd2;   // 16:9
+reg [2:0] scaler_slot = SLOT_ORIGINAL;
 always @(posedge clk_74a)
-    scaler_slot <= osnotify_docked     ? (dock_fmt ? 3'd3 : 3'd0) :
-                   screen_fmt == 2'd1  ? 3'd1 :
-                   screen_fmt == 2'd2  ? 3'd2 : 3'd0;
+    scaler_slot <= !fill_screen    ? SLOT_ORIGINAL  :
+                   osnotify_docked ? SLOT_FILL_DOCK : SLOT_FILL_POCKET;
 wire [2:0] scaler_slot_v;
 synch_3 #(.WIDTH(3)) scaler_slot_sync(scaler_slot, scaler_slot_v, clk_vid);
 
-// ---- Clock and play time (menu "Time Display") ----
+// ---- Clock and play time (menu "Show Time") ----
 // Play time runs while the GBA is out of reset and the Pocket's menu is closed.
 reg  gba_running = 1'b0;
 always @(posedge clk_sys) gba_running <= ~reset_gba;

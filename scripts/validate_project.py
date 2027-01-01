@@ -19,6 +19,8 @@ CORE_URL = "https://github.com/florianalber/gba-plus"
 SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 ICON_BYTES = 36 * 36 * 2
 PLATFORM_IMAGE_BYTES = 521 * 165 * 2
+INTERACT_MAX_ENTRIES = 16
+INTERACT_MAX_NAME = 23
 
 
 def load_module(path: Path, name: str):
@@ -174,6 +176,113 @@ def validate_interact(root: Path) -> None:
     if len(addresses) != len(set(addresses)):
         raise ValueError(f"interact.json addresses must be unique: {addresses}")
 
+    # What the Pocket shows: at most 16 entries, names of at most 23 characters.
+    if len(variables) > INTERACT_MAX_ENTRIES:
+        raise ValueError(
+            f"interact.json has {len(variables)} entries, the Pocket shows {INTERACT_MAX_ENTRIES}"
+        )
+    for variable in variables:
+        names = [variable["name"]] + [option["name"] for option in variable.get("options", [])]
+        for name in names:
+            if not name or len(name) > INTERACT_MAX_NAME or not name.isascii():
+                raise ValueError(
+                    f"interact.json name {name!r} must be 1 to {INTERACT_MAX_NAME} ASCII characters"
+                )
+        if variable["type"] != "list":
+            continue
+        # A list numbers its options 0, 1, 2 in menu order, so that
+        # "defaultval" means the same as a value and as a position.
+        values = [option["value"] for option in variable["options"]]
+        if values != list(range(len(values))):
+            raise ValueError(
+                f"interact.json list {variable['name']!r} must use the values 0, 1, 2 "
+                f"in menu order, found {values}"
+            )
+        if variable.get("defaultval") not in values:
+            raise ValueError(
+                f"interact.json list {variable['name']!r} has a default that is not an option"
+            )
+
+    # Each setting is one register in core_top, written at the entry's
+    # address. An entry without a register does nothing; a register without
+    # an entry stays at its start value for ever, so it is dead logic.
+    top_source = (root / "src/fpga/core/core_top.sv").read_text(encoding="utf-8")
+    block = re.search(
+        r"if \(bridge_wr\) begin\s*casex \(bridge_addr\)\n(.*?)\n\s*endcase",
+        top_source,
+        re.DOTALL,
+    )
+    if not block:
+        raise ValueError("core_top.sv: the case that stores the menu settings was not found")
+    decoded = {
+        int(match.group(1).replace("_", ""), 16): match.group(2)
+        for match in re.finditer(
+            r"^\s*32'h([0-9A-Fa-f_]+)\s*:\s*(\w+)\s*<=", block.group(1), re.MULTILINE
+        )
+    }
+    menu = {int(variable["address"], 0): variable for variable in variables}
+    if set(menu) != set(decoded):
+        only_menu = [menu[address]["name"] for address in sorted(set(menu) - set(decoded))]
+        only_core = [decoded[address] for address in sorted(set(decoded) - set(menu))]
+        raise ValueError(
+            "interact.json and core_top.sv must name the same setting addresses; "
+            f"only in the menu: {only_menu}, only in the core: {only_core}"
+        )
+    # A register must be wide enough for the highest option of its list.
+    for address, variable in menu.items():
+        if variable["type"] != "list":
+            continue
+        register = decoded[address]
+        declaration = re.search(
+            rf"^reg\s*(?:\[(\d+):0\])?\s*{register}\s*=", top_source, re.MULTILINE
+        )
+        if not declaration:
+            raise ValueError(f"core_top.sv: no declaration with a start value for {register}")
+        width = int(declaration.group(1) or 0) + 1
+        highest = len(variable["options"]) - 1
+        if highest >= (1 << width):
+            raise ValueError(
+                f"core_top.sv: {register} is {width} bits wide, but "
+                f"{variable['name']!r} has {highest + 1} options"
+            )
+    print(f"Validated {len(variables)} menu entries against core_top.sv")
+
+
+def validate_scaler_modes(root: Path) -> None:
+    # "Fill Screen" asks the Pocket for an entry of video.json by its number.
+    # The numbers in core_top must point at the shapes their names promise.
+    modes = json.loads(
+        (root / "pkg/Cores" / CORE_DIRECTORY / "video.json").read_text(encoding="utf-8")
+    )["video"]["scaler_modes"]
+    top_source = (root / "src/fpga/core/core_top.sv").read_text(encoding="utf-8")
+    expected = {
+        "SLOT_ORIGINAL": (3, 2),
+        "SLOT_FILL_POCKET": (10, 9),
+        "SLOT_FILL_DOCK": (16, 9),
+    }
+    used = set()
+    for name, shape in expected.items():
+        match = re.search(rf"localparam\s*\[2:0\]\s*{name}\s*=\s*3'd(\d)\s*;", top_source)
+        if not match:
+            raise ValueError(f"core_top.sv must define {name}")
+        slot = int(match.group(1))
+        if slot >= len(modes):
+            raise ValueError(f"{name} = {slot}, but video.json has {len(modes)} scaler modes")
+        mode = modes[slot]
+        if (mode["aspect_w"], mode["aspect_h"]) != shape:
+            raise ValueError(
+                f"{name} = {slot} must be {shape[0]}:{shape[1]} in video.json, "
+                f"found {mode['aspect_w']}:{mode['aspect_h']}"
+            )
+        used.add(slot)
+    if used != set(range(len(modes))):
+        raise ValueError("video.json has a scaler mode that no setting selects")
+    for mode in modes:
+        # The core draws one picture; the modes only differ in their shape.
+        if (mode["width"], mode["height"], mode["rotation"], mode["mirror"]) != (240, 160, 0, 0):
+            raise ValueError("every scaler mode must be the 240x160 picture, unrotated")
+    print(f"Validated {len(modes)} scaler modes against core_top.sv")
+
 
 def validate_manifest(root: Path) -> None:
     package_release = load_module(root / "scripts/package_release.py", "package_release")
@@ -287,6 +396,7 @@ def main() -> int:
         validate_core(root)
         validate_data_slots(root)
         validate_interact(root)
+        validate_scaler_modes(root)
         validate_manifest(root)
         validate_public_identity(root)
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
