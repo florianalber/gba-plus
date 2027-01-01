@@ -2,9 +2,11 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
-## Unreleased
+## v0.6.1
 
-Not yet tested on a Pocket: Fill Screen on a TV in the Dock.
+Not yet tested on a Pocket: Fill Screen on a TV in the Dock. Still untested
+from v0.6.0: the link cable, the save backup of an EEPROM cartridge, the
+total play time kept over a restart, and rumble.
 
 ### Changed
 
