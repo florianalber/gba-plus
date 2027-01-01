@@ -5,7 +5,8 @@
 //    every clock, also with Picture Brightness at its darkest;
 //  - the time text sits at (4,4) in the 3x5 font, white, on a box two pixels wider than the
 //    text on each side in which the picture is darkened to 3/8, and nothing else changes;
-//  - the text does not show on the loading screen and leaves the Fast Forward icon alone.
+//  - the text does not show on the loading screen and leaves the icons for fast forward,
+//    slow motion and rewind alone, the orange of the rewind icon included.
 //
 // The glyphs are read from the font ROM, so this checks where and which, not the drawing of
 // a digit. Pictures of the corner go to the log; with +ppm=<prefix> whole frames are written.
@@ -148,7 +149,7 @@ module tb_video_adapter_time;
     end
   endtask
 
-  integer same, s;
+  integer same, s, orange;
   initial begin
     // the font
     for (i = 0; i < 11; i = i + 1)
@@ -177,13 +178,24 @@ module tb_video_adapter_time;
     tlen = 3'd4; ttxt = {4'd0, 4'd10, 4'd0, 4'd7, 4'd0, 4'd0};  keep(1);
     compare("0:07", 4, ttxt, 0);
 
-    // with the Fast Forward icon: the icon stays as it is without the text
-    tlen = 3'd0; ind = 3'd1; keep(2);
-    same = 0;
-    for (i = 0; i < W*H; i = i + 1) if (icon[i] !== plain[i]) same = same + 1;
-    if (same < 10) begin $display("no icon drawn"); errors = errors + 1; end
-    tlen = 3'd5; ttxt = {4'd2, 4'd3, 4'd10, 4'd5, 4'd9, 4'd0};  keep(1);
-    compare("23:59 and icon", 5, ttxt, 1); ppm("icon");
+    // with each icon (2x, 3x, 0.5x, rewind): the icon stays as it is without the text. The
+    // icon shares its lines with the text, and the rewind icon has a color of its own.
+    for (s = 1; s <= 4; s = s + 1) begin
+      tlen = 3'd0; ind = s[2:0]; keep(2);
+      same = 0; orange = 0;
+      for (i = 0; i < W*H; i = i + 1) begin
+        if (icon[i] !== plain[i]) same = same + 1;
+        if (icon[i] === 24'hFFBD4A) orange = orange + 1;
+      end
+      if (same < 10) begin $display("no icon drawn in state %0d", s); errors = errors + 1; end
+      if ((orange >= 10) != (s == 4)) begin
+        $display("state %0d: %0d orange pixels; only the rewind icon is orange", s, orange);
+        errors = errors + 1;
+      end
+      tlen = 3'd5; ttxt = {4'd2, 4'd3, 4'd10, 4'd5, 4'd9, 4'd0};  keep(1);
+      $display("icon state %0d:", s);
+      compare("23:59 and icon", 5, ttxt, 1); ppm(s == 4 ? "rewind" : "icon");
+    end
     ind = 3'd0;
 
     // darkest picture: the text is dimmed with it, the blanking is not (checked on every clock)

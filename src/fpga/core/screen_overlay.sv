@@ -306,7 +306,9 @@ module screen_overlay #(
         endcase
     end else begin
       on  = s2_icon == 2'd2 || (s2_time && s2_text && fbit);
-      c15 = (f_state == 3'd4 && !s2_time) ? {5'd31, 5'd23, 5'd9} : 15'h7FFF;
+      // The rewind icon is orange, the time text white. They share lines, so the
+      // color goes by the pixel: s2_time is true for the whole line of the text.
+      c15 = (f_state == 3'd4 && s2_icon == 2'd2) ? {5'd31, 5'd23, 5'd9} : 15'h7FFF;
     end
   end
 
