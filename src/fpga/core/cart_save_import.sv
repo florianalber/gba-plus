@@ -3,13 +3,22 @@
 //
 // Runs once after the ROM copy, while the GBA is still in reset, and writes
 // 16-bit words into the save RAM, from where the export path hands them to the
-// Pocket for the backup file. Nothing is ever written to the save chip's
-// memory: a Flash gets its bank command, an EEPROM its read requests.
+// Pocket for the backup file. Nothing is written to the save chip's memory:
+// a Flash gets its bank command, an EEPROM its read requests. With "protect"
+// not even those are sent, and only what plain reads give is imported.
 //
 //   SRAM, Flash 64K   the save window (0x0E000000, /CS2), 64K bytes; a 32K
 //                     SRAM appears twice, as it does to a game
 //   Flash 128K        two banks of 64K with the bank command in front of each;
 //                     the chip is left on bank 0
+//
+// A reproduction cartridge can carry a battery-backed RAM while its ROM still
+// names the Flash of the original. A RAM keeps the three bytes of the bank
+// command (5555 = B0, 2AAA = 55, 0000 = bank). So these three bytes are read
+// before the first command and again after it: if the chip now holds the
+// command where it held something else, it is a RAM. It gets its three bytes
+// back and is read as a RAM, with no further command.
+//
 //   EEPROM            on the ROM bus: a read request of 17 bits (1, 1, 14
 //                     address bits, 0), then 68 read strobes (4 to skip and
 //                     the 64 bits of one block, first bit on top of a byte).
@@ -50,6 +59,7 @@ module cart_save_import (
     input  wire        start,           // level; low resets
     input  wire        flash_1m,
     input  wire        eeprom,
+    input  wire        protect,         // send nothing to the save chip: no bank command, no EEPROM request
 
     // cart_bus live access
     output reg         req      = 1'b0, // level until done
@@ -74,7 +84,8 @@ module cart_save_import (
 
     localparam [3:0] S_IDLE = 4'd0, S_CMD = 4'd1, S_LO = 4'd2, S_HI = 4'd3,
                      S_WR = 4'd4, S_WAIT = 4'd5, S_END = 4'd6,
-                     S_EREQ = 4'd7, S_EREAD = 4'd8;
+                     S_EREQ = 4'd7, S_EREAD = 4'd8,
+                     S_PROBE = 4'd9, S_PROBED = 4'd10, S_JUDGE = 4'd11, S_FIX = 4'd12;
 
     reg [3:0]  state = S_IDLE;
     reg [16:0] word  = 17'd0;       // bit 16: past the last word
@@ -82,6 +93,16 @@ module cart_save_import (
     reg        bank  = 1'b0;
     reg        guard = 1'b0;
     reg [7:0]  first = 8'd0;
+
+    // Flash 128K: is it a RAM?
+    reg [1:0]  pidx   = 2'd0;       // 0: 5555, 1: 2AAA, 2: 0000
+    reg        probed = 1'b0;       // the three bytes were read before the first command
+    reg        judged = 1'b0;       // ... and after it
+    reg [23:0] keep   = 24'd0;      // what they held before
+    reg [23:0] got    = 24'd0;      // what they hold after
+    reg        ram    = 1'b0;       // the chip kept the command: a RAM
+    wire [15:0] paddr = (pidx == 2'd0) ? 16'h5555 : (pidx == 2'd1) ? 16'h2AAA : 16'h0000;
+    wire        banked = flash_1m & ~ram;
 
     // EEPROM
     reg        ee     = 1'b0;       // this run reads an EEPROM
@@ -105,7 +126,7 @@ module cart_save_import (
     assign wr_addr = (ee && narrow) ? {8'd0, sblock, word[1:0]} : word[15:0];
     assign sram    = ~ee;
 
-    wire [16:0] last = flash_1m ? 17'h1_0000 : 17'h0_8000;
+    wire [16:0] last = banked ? 17'h1_0000 : 17'h0_8000;
 
     // "word" already points at the block after the one just read.
     wire        run_start  = narrow ? (word[5:2] == 4'd1 || word[5:2] == 4'd2)
@@ -134,7 +155,60 @@ module cart_save_import (
                 bitn   <= 7'd0;
                 differ <= 1'b0;
                 varied <= 1'b0;
-                state  <= flash_1m ? S_CMD : eeprom ? S_EREQ : S_LO;
+                pidx   <= 2'd0;
+                probed <= 1'b0;
+                judged <= 1'b0;
+                ram    <= 1'b0;
+                if (protect && (flash_1m || eeprom)) begin
+                    // nothing may be sent to this chip: no import, no file
+                    size     <= 2'd2;
+                    finished <= 1'b1;
+                end else
+                    state <= flash_1m ? S_PROBE : eeprom ? S_EREQ : S_LO;
+            end
+
+            // the three bytes a bank command would change in a RAM
+            S_PROBE: if (!req && !done) begin
+                req   <= 1'b1;
+                rnw   <= 1'b1;
+                addr  <= paddr;
+                state <= S_PROBED;
+            end
+
+            S_PROBED: if (done) begin
+                if (probed) got  <= {got[15:0], rdata};
+                else        keep <= {keep[15:0], rdata};
+                pidx <= pidx + 1'b1;
+                if (pidx != 2'd2)
+                    state <= S_PROBE;
+                else begin
+                    pidx   <= 2'd0;
+                    probed <= 1'b1;
+                    judged <= probed;
+                    state  <= probed ? S_JUDGE : S_CMD;
+                end
+            end
+
+            // after the first command (bank 0): 5555 = B0, 2AAA = 55, 0000 = 00 in a RAM
+            S_JUDGE: if (!req && !done) begin
+                if (got == 24'hB0_55_00 && keep != got) begin
+                    ram   <= 1'b1;
+                    state <= S_FIX;
+                end else
+                    state <= S_LO;
+            end
+
+            // a RAM gets its three bytes back
+            S_FIX: if (!req && !done) begin
+                if (pidx == 2'd3)
+                    state <= S_LO;
+                else begin
+                    req   <= 1'b1;
+                    rnw   <= 1'b0;
+                    addr  <= paddr;
+                    wdata <= (pidx == 2'd0) ? keep[23:16] : (pidx == 2'd1) ? keep[15:8] : keep[7:0];
+                    pidx  <= pidx + 1'b1;
+                end
             end
 
             // 5555=AA, 2AAA=55, 5555=B0, 0000=bank
@@ -152,11 +226,11 @@ module cart_save_import (
             // the command's last write is out; go on reading or stop
             S_END: if (!req && !done) begin
                 if (word == last) begin
-                    size     <= flash_1m ? 2'd3 : 2'd2;
+                    size     <= banked ? 2'd3 : 2'd2;
                     finished <= 1'b1;
                     state    <= S_IDLE;
                 end else
-                    state <= S_LO;
+                    state <= judged ? S_LO : S_PROBE;
             end
 
             S_LO: if (!req && !done) begin
@@ -195,7 +269,7 @@ module cart_save_import (
                     else if (word + 1'b1 == last) begin
                         // back to bank 0 behind the last word
                         bank  <= 1'b0;
-                        state <= flash_1m ? S_CMD : S_END;
+                        state <= banked ? S_CMD : S_END;
                     end else if (word[15:0] == 16'h7FFF) begin
                         bank  <= 1'b1;
                         state <= S_CMD;

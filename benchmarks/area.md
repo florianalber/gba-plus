@@ -661,6 +661,46 @@ bank 0 when user mode is entered. It shows only in that register and for one
 clock: in user mode the CPU copies the CPSR into it in every clock, and
 nothing reads it in that clock.
 
+## What features cost
+
+### Link cable, cartridge save backup, CPU turbo, sensors
+
+Four features added together on top of the CPU with its registers in LUT RAM
+(commit d601552). Synthesis:
+
+| | before | after |
+|---|---|---|
+| all, LUTs | 22,587 | 24,071 |
+| all, registers | 18,184 | 18,990 |
+| estimate, ALMs | 15,255 | 16,181 |
+
+By module, LUTs / registers:
+
+| Module | before | after | for |
+|---|---|---|---|
+| `gba_serial` | 52 / 194 | 660 / 540 | link cable: K3V GBA's multi-player mode for two |
+| `cart_save_import` | none | 232 / 219 | backup: reads SRAM, Flash or EEPROM before the game starts |
+| `cart_backup` | none | 230 / 77 | backup: file names, open and write commands |
+| `core_bridge_cmd` | 191 / 321 | 248 / 331 | backup: the two commands to the Pocket |
+| `cart_bus` | 230 / 321 | 239 / 321 | backup: a second client |
+| `gba_gpioRTCSolarGyro` | 717 / 345 | 791 / 383 | solar sensor and gyro |
+| `gba_memorymux` | 1,703 / 982 | 1,747 / 998 | tilt sensor |
+| `core_top` alone | 546 / 551 | 704 / 616 | settings, the hold while a link is up, the sensors on buttons, the order and the watchdog of the backup |
+| `gba_top` alone | 1,374 / 150 | 1,447 / 151 | CPU turbo and the ports of the others |
+
+The link cable is the largest part: 608 LUTs and 346 registers. Of
+`cart_save_import`, 64 LUTs and 60 registers are the check for a RAM behind a
+ROM that names a Flash. CPU turbo is a handful of gates: the pacer gives the
+cycle to timers, picture and sound instead of the CPU. The other modules move
+by what one synthesis differs from the next (`gba_gpu` −32 LUTs with no
+change in it).
+
+No register of the new parts is removed as stuck; the report lists only
+merged ones (bits that always hold the same value), the unused bits of the
+file name (`bridge_rd_data[7,15,23,31]` of `cart_backup`, always 0 in ASCII
+and in the four file sizes) and what K3V's link module leaves unused in
+normal serial mode.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register

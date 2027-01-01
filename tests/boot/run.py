@@ -5,7 +5,7 @@ Also check that a Memory knows its Game Pak while sound plays, and that a state
 which is loaded brings back all the CPU, DMA and timer registers and the memories
 (tb_state_roundtrip with the program in state_program, at 1x and at 3x fast forward).
 tb_turbo runs the same program with CPU turbo: more rounds, the same timer and
-frame times, and a state that holds one moment."""
+line times, and a state that holds one moment."""
 
 from __future__ import annotations
 

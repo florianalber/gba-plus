@@ -15,7 +15,8 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
   copied to `/Saves/gba/common/c_<game code>..._<0-7>.sav` before the game
   starts, with a second copy `..._L<0-7>.sav` that is replaced only every 24
   days. Works for SRAM, Flash and EEPROM cartridges; an empty save chip is
-  not copied.
+  not copied. A reproduction cartridge with a RAM behind a ROM that names a
+  128K Flash is recognised and read as a RAM.
 - **CPU Turbo** (Off, On): the CPU runs as fast as the core lets it while
   picture, sound and timers keep their speed, which takes slowdown out of
   games that lag on a real GBA.

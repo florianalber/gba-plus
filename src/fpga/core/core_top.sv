@@ -1432,6 +1432,7 @@ wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) 
 // The game starts once the Game Pak's ROM has been copied, the save chip has
 // been read and its contents are in a file on the SD card. A backup that fails
 // does not keep the game from starting: the cartridge itself is untouched.
+wire        cart_protect_s;     // "Protect Cartridge Save" is on
 wire        backup_done_sys;
 wire        backup_bad;         // the backup failed: shown for a moment
 wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys)) | cart_nopak;
@@ -1501,6 +1502,7 @@ cart_save_import save_import (
     .start    ( imp_start ),
     .flash_1m ( det_flash_1m ),
     .eeprom   ( det_eeprom ),
+    .protect  ( cart_protect_s ),
     .req      ( imp_req ),
     .rnw      ( imp_rnw ),
     .sram     ( imp_sram ),
@@ -1592,7 +1594,6 @@ reg        cart_req_q = 1'b0;
 // behind a blocked program or erase command is blocked whatever it is.
 // Other cartridges get no write at all; with Flash 64K or EEPROM the game
 // then cannot read its save either, with SRAM it can.
-wire cart_protect_s;
 wire [7:0] cart_wd8   = cart_wdata[7:0];
 wire       cart_a5555 = (cart_addr[15:0] == 16'h5555);
 wire       cart_fl_ok = (cart_a5555 && (cart_wd8 == 8'hAA || cart_wd8 == 8'h90 ||

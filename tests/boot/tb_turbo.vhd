@@ -2,10 +2,15 @@
 -- switched on while the program runs. Checks:
 --   * the program gets through more rounds in the same time
 --   * timers and the picture keep their speed: timer 1 still overflows every
---     2495 cycles and a frame still takes 280896 cycles
+--     2495 cycles, with turbo to the cycle, and a line still takes 1232 cycles
 --   * time stands still while a state is written, so a snapshot holds one moment
+--   * the stop of a rewind snapshot is made up for at double speed, then the
+--     timers are back at theirs
 --   * a state taken with turbo loads, and the program goes on with the next round
+--   * fast forward at 3x with turbo: time runs three times as fast and as exact
 --   * turbo can be switched off again while the program runs
+-- Timer 1 is watched where it overflows, not where the program answers: with
+-- turbo the answer comes sooner or later with what the CPU is busy with.
 library IEEE; use IEEE.std_logic_1164.all; use IEEE.numeric_std.all; use std.textio.all;
 entity tb_turbo is
   generic (ROMFILE : string := "rom.hex");
@@ -40,6 +45,7 @@ architecture sim of tb_turbo is
 
   signal clk : std_logic := '0';
   signal on_i, load, save, busy, turbo, snapshot : std_logic := '0';
+  signal lockspeed : std_logic := '1';     -- '0': fast forward at 3x
   signal done : boolean := false;
   signal rd_ena, rd_done : std_logic := '0';
   signal rd_addr : std_logic_vector(24 downto 0);
@@ -58,12 +64,15 @@ architecture sim of tb_turbo is
   signal mark_wr, mark2_wr : std_logic := '0';
   signal writing : boolean := false;       -- a state is being written
   signal moved : natural := 0;             -- emulated cycles that passed meanwhile
+  signal ov_clear, ov_clear_q : std_logic := '0';
+  signal ov_n : natural := 0;              -- periods of timer 1 since the last clear
+  signal ov_min, ov_max : time := 0 ns;    -- the shortest and the longest of them
 begin
   clk <= not clk after 5 ns when not done;
   dut : entity work.gba_top
     generic map (0, 131072, 0, 0, 0, '0', '0')
     port map (
-      clk100 => clk, GBA_on => on_i, GBA_lockspeed => '1', GBA_ff_speed => "01",
+      clk100 => clk, GBA_on => on_i, GBA_lockspeed => lockspeed, GBA_ff_speed => "10",
       GBA_stable_ff_video => '1', GBA_cputurbo => turbo, GBA_flash_1m => '0', CyclePrecalc => x"0064", Underclock => "00", MaxPakAddr => (others => '1'),
       SramFlashEnable => '1', memory_remap => '0', increaseSSHeaderCount => '0', save_state => save,
       load_state => load, rewind_mode => snapshot, maxpixels => '0', specialmodule => '0', savestate_number => 0,
@@ -158,8 +167,36 @@ begin
     end if;
   end process;
 
+  -- timer 1 where it overflows: the shortest and the longest time between two
+  -- overflows since the last clear, and how many there were
+  process (clk)
+    alias irp_timer is <<signal .tb_turbo.dut.IRP_Timer : std_logic_vector(3 downto 0)>>;
+    variable last : time := 0 ns;
+    variable seen : std_logic := '0';
+  begin
+    if rising_edge(clk) then
+      if ov_clear /= ov_clear_q then
+        ov_clear_q <= ov_clear;
+        ov_n <= 0; ov_min <= time'high; ov_max <= 0 ns;
+        last := 0 ns;
+      elsif irp_timer(1) = '1' and seen = '0' then
+        if last /= 0 ns then
+          ov_n <= ov_n + 1;
+          if now - last < ov_min then ov_min <= now - last; end if;
+          if now - last > ov_max then ov_max <= now - last; end if;
+        end if;
+        last := now;
+      end if;
+      seen := irp_timer(1);
+    end if;
+  end process;
+
   process
-    variable t0, t_rounds, t_irq, t_frame : time;
+    alias lcount is <<signal .tb_turbo.dut.igba_gpu.igba_gpu_timing.linecounter : unsigned(7 downto 0)>>;
+    alias debt   is <<signal .tb_turbo.dut.rewind_debt : unsigned(18 downto 0)>>;
+    constant PERIOD : time := 2495 * CYCLE;
+    variable t0 : time;
+    variable l0 : unsigned(7 downto 0);
     variable m0, n, rounds_1x, rounds_turbo : integer;
 
     procedure transfer(signal request : out std_logic; what : string) is
@@ -171,22 +208,22 @@ begin
       wait until busy = '0' for 40 ms;
       assert busy = '0' report "FAIL: transfer hangs: " & what severity failure;
     end;
-    -- rounds of the program in 3 ms, and the mean time between 16 overflows of timer 1
-    procedure measure(variable rounds : out integer; variable irq : out time) is
+    -- rounds of the program during ten periods of timer 1, and whether every
+    -- one of these periods is within "slack" of its length ("div" clocks a cycle)
+    procedure measure(variable rounds : out integer; slack : time; what : string; div : integer := 6) is
+      constant PERIOD : time := 2495 * div * (CYCLE / 6);
     begin
-      wait until rising_edge(clk) and mark2_wr = '1' for 5 ms;
-      assert mark2_wr = '1' report "FAIL: no timer 1 interrupts" severity failure;
-      t0 := now;
-      for i in 1 to 16 loop
-        wait until rising_edge(clk) and mark2_wr = '1' for 5 ms;
-        assert mark2_wr = '1' report "FAIL: timer 1 interrupts stopped" severity failure;
-      end loop;
-      irq := (now - t0) / 16;
       wait until rising_edge(clk) and mark_wr = '1' for 5 ms;
-      assert mark_wr = '1' report "FAIL: the program stands still" severity failure;
+      assert mark_wr = '1' report "FAIL: the program stands still, " & what severity failure;
       m0 := mark;
-      wait for 3 ms;
+      ov_clear <= not ov_clear;
+      wait until rising_edge(clk) and ov_n = 10 for 5 ms;
+      assert ov_n = 10 report "FAIL: timer 1 stopped, " & what severity failure;
       rounds := mark - m0;
+      report what & ": " & integer'image(mark - m0) & " rounds in ten periods of timer 1, which take " &
+             time'image(ov_min) & " to " & time'image(ov_max);
+      assert ov_min >= PERIOD - slack and ov_max <= PERIOD + slack
+        report "FAIL: timer 1 does not keep its speed, " & what severity failure;
     end;
   begin
     wait for 1 us;
@@ -195,24 +232,24 @@ begin
     assert mark_wr = '1' report "FAIL: the program did not start" severity failure;
     report "program runs at " & time'image(now);
 
-    measure(rounds_1x, t_irq);
-    report "1x: " & integer'image(rounds_1x) & " rounds in 3 ms, timer 1 every " & time'image(t_irq);
-    assert abs(t_irq - 2495 * CYCLE) < 50 * CYCLE report "FAIL: timer 1 period without turbo" severity failure;
+    -- without turbo time comes from the CPU, which runs up to a hundred cycles ahead
+    measure(rounds_1x, 50 * CYCLE, "1x");
 
+    -- with turbo it comes from the pacer: to the cycle
     turbo <= '1';
-    measure(rounds_turbo, t_irq);
-    report "turbo: " & integer'image(rounds_turbo) & " rounds in 3 ms, timer 1 every " & time'image(t_irq);
-    assert abs(t_irq - 2495 * CYCLE) < 50 * CYCLE report "FAIL: timers do not keep their speed with turbo" severity failure;
+    wait for 200 us;
+    measure(rounds_turbo, CYCLE, "turbo");
     assert rounds_turbo * 10 >= rounds_1x * 13 report "FAIL: turbo does not make the program faster" severity failure;
 
-    -- a frame
-    wait until rising_edge(clk) and vblank = '1' for 20 ms;
-    t0 := now;
-    wait for 1 ms;
-    wait until rising_edge(clk) and vblank = '1' for 20 ms;
-    t_frame := now - t0;
-    report "turbo: frame takes " & time'image(t_frame);
-    assert abs(t_frame - 280896 * CYCLE) < 100 * CYCLE report "FAIL: the picture does not keep its speed with turbo" severity failure;
+    -- 16 lines of the picture
+    for i in 0 to 16 loop
+      l0 := lcount;
+      wait until rising_edge(clk) and lcount /= l0 for 1 ms;
+      assert lcount /= l0 report "FAIL: the picture stands still" severity failure;
+      if i = 0 then t0 := now; end if;
+    end loop;
+    report "turbo: 16 lines take " & time'image(now - t0);
+    assert abs((now - t0) - 16 * 1232 * CYCLE) <= CYCLE report "FAIL: the picture does not keep its speed with turbo" severity failure;
 
     -- snapshot with turbo, taken as rewind takes it: time stands still while it
     -- is written, and the core makes up for the stop at double speed afterwards
@@ -226,27 +263,39 @@ begin
     end loop;
     report "turbo: " & integer'image(moved) & " cycles passed while the state was written";
     assert moved = 0 report "FAIL: time runs on inside a snapshot" severity failure;
-    -- the stop is made up for at double speed; after that the timers are back at theirs
-    wait for 4 ms;
-    measure(rounds_turbo, t_irq);
-    report "turbo after the snapshot: " & integer'image(rounds_turbo) & " rounds in 3 ms, timer 1 every " & time'image(t_irq);
-    assert abs(t_irq - 2495 * CYCLE) < 50 * CYCLE report "FAIL: timers do not return to their speed after a snapshot with turbo" severity failure;
+    assert debt /= 0 report "FAIL: the stop of the snapshot is not made up for" severity failure;
+    wait for 100 us;
+    ov_clear <= not ov_clear;
+    wait until rising_edge(clk) and ov_n = 4 for 2 ms;
+    assert ov_n = 4 and ov_max <= PERIOD / 2 + CYCLE and ov_min >= PERIOD / 2 - CYCLE
+      report "FAIL: the stop is not made up for at double speed: timer 1 every " & time'image(ov_min) & " to " & time'image(ov_max) severity failure;
+    wait until rising_edge(clk) and debt = 0 for 4 ms;
+    assert debt = 0 report "FAIL: the core does not stop making up for the snapshot" severity failure;
+    wait for 200 us;
+    measure(rounds_turbo, CYCLE, "turbo after the snapshot");
     assert mark >= n + 5 report "FAIL: the program stands still after a snapshot with turbo" severity failure;
+
     transfer(load, "state with turbo");
     wait until rising_edge(clk) and mark_wr = '1' for 20 ms;
     assert mark_wr = '1' and mark = n + 1
       report "FAIL: after loading the state the program went on with round " & integer'image(mark) & ", not " & integer'image(n + 1) severity failure;
-    wait until rising_edge(clk) and mark_wr = '1' and mark >= n + 20 for 20 ms;
+    wait for 200 us;
+    measure(rounds_turbo, CYCLE, "turbo after the load");
     assert mark >= n + 20 report "FAIL: the program stands still after a load with turbo" severity failure;
+    assert rounds_turbo * 10 >= rounds_1x * 13 report "FAIL: turbo is lost with a load" severity failure;
 
-    measure(rounds_turbo, t_irq);
-    report "turbo after the load: " & integer'image(rounds_turbo) & " rounds in 3 ms, timer 1 every " & time'image(t_irq);
-    assert abs(t_irq - 2495 * CYCLE) < 50 * CYCLE report "FAIL: timers do not keep their speed after a load with turbo" severity failure;
+    -- fast forward at 3x with turbo: time runs three times as fast and as exact
+    lockspeed <= '0';
+    wait for 200 us;
+    measure(rounds_turbo, CYCLE, "turbo at 3x", 2);
+    assert rounds_turbo >= 5 report "FAIL: the program stands still at 3x with turbo" severity failure;
+    lockspeed <= '1';
+    wait for 200 us;
+    measure(rounds_turbo, CYCLE, "turbo at 1x again");
 
     turbo <= '0';
-    measure(rounds_1x, t_irq);
-    report "1x again: " & integer'image(rounds_1x) & " rounds in 3 ms, timer 1 every " & time'image(t_irq);
-    assert abs(t_irq - 2495 * CYCLE) < 50 * CYCLE report "FAIL: timer 1 period after turbo" severity failure;
+    wait for 200 us;
+    measure(rounds_1x, 50 * CYCLE, "1x again");
     assert rounds_turbo * 10 >= rounds_1x * 13 report "FAIL: turbo does not switch off" severity failure;
 
     report "PASS turbo";

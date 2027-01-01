@@ -84,8 +84,18 @@ def main() -> int:
             ("eeprom-8k-refusing", 4, 0, 1),
             ("eeprom-8k-last-block-refusing", 4, 3, 1),
             ("eeprom-8k-quarters-alike-refusing", 4, 4, 1),
+            # a RAM behind a ROM that names a 128K Flash gets its bytes back
+            ("ram-named-flash", 5, 0, 0),
+            ("ram-named-flash-empty", 5, 1, 0),
+            ("ram-named-flash-holds-command", 5, 5, 0),
+            # "Protect Cartridge Save": nothing is sent to the save chip
+            ("sram-protected", 0, 0, 0, 1),
+            ("flash-128k-protected", 1, 0, 0, 1),
+            ("ram-named-flash-protected", 5, 0, 0, 1),
+            ("eeprom-512-protected", 3, 0, 0, 1),
+            ("eeprom-8k-protected", 4, 0, 0, 1),
         )
-        for name, chip, fill, refuse in import_cases:
+        for name, chip, fill, refuse, *protect in import_cases:
             output = build_dir / f"save-import-{name}.vvp"
             run(
                 [
@@ -93,6 +103,7 @@ def main() -> int:
                     "-P", f"tb_cart_save_import.CHIP={chip}",
                     "-P", f"tb_cart_save_import.FILL={fill}",
                     "-P", f"tb_cart_save_import.REFUSE={refuse}",
+                    "-P", f"tb_cart_save_import.PROTECT={protect[0] if protect else 0}",
                     "-o", str(output),
                     str(REPO_ROOT / "src/fpga/core/cart_bus.sv"),
                     str(REPO_ROOT / "src/fpga/core/cart_save_import.sv"),

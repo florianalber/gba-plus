@@ -7,12 +7,20 @@
 //      2  nothing on the save bus
 //      3  EEPROM, 512 bytes (addresses of 6 bits)
 //      4  EEPROM, 8 KiB (addresses of 14 bits, the lower 10 count)
+//      5  64 KiB RAM in a cartridge whose ROM names a 128 KiB Flash: it
+//         keeps every byte written to it, the bank command too. The import
+//         must notice, put the bytes back and read it as a RAM.
 //
 // FILL 0  a save: every byte differs from its neighbours
 //      1  empty (all FF)
 //      2  EEPROM: the same four blocks over and over
 //      3  EEPROM: empty but for the last block
 //      4  EEPROM, 8 KiB: blocks 0, 256, 512, 768 alike, a save elsewhere
+//      5  RAM (CHIP 5): it already holds the bytes of the bank command
+//
+// PROTECT 1: "Protect Cartridge Save" is on. Nothing may be sent to the save
+// chip: an SRAM is read as ever, a 128 KiB Flash and an EEPROM are left alone
+// and reported as blank, so that no file is written.
 //
 // REFUSE 1: the EEPROM answers with ones where a chip may refuse a request:
 // the large one when upper address bits are set, the small one when the bit
@@ -32,8 +40,9 @@ module tb_cart_save_import;
     parameter int CHIP   = 0;
     parameter int FILL   = 0;
     parameter int REFUSE = 0;
+    parameter int PROTECT = 0;
 
-    localparam bit EE    = (CHIP >= 3);
+    localparam bit EE    = (CHIP == 3 || CHIP == 4);
     localparam int ABITS = (CHIP == 3) ? 6 : 14;
 
     reg clk = 0;
@@ -53,7 +62,7 @@ module tb_cart_save_import;
     wire        cs_n, cs2_n, rd_n, wr_n;
 
     wire [7:0]  chip_q;
-    wire        chip_oe = (CHIP < 2) && !cs2_n && !rd_n;
+    wire        chip_oe = (CHIP < 2 || CHIP == 5) && !cs2_n && !rd_n;
     reg         ee_q = 1'b1;
     wire        ee_oe = EE && !cs_n && !rd_n;
     reg  [15:0] ad_keep = 16'hFFFF;
@@ -99,7 +108,8 @@ module tb_cart_save_import;
     end
 
     cart_save_import dut (
-        .clk(clk), .start(start), .flash_1m(CHIP == 1), .eeprom(EE),
+        .clk(clk), .start(start), .flash_1m(CHIP == 1 || CHIP == 5), .eeprom(EE),
+        .protect(PROTECT != 0),
         .req(imp_req), .rnw(imp_rnw), .sram(imp_sram), .burst(imp_burst),
         .addr(imp_addr), .wdata(imp_wdata),
         .done(done), .rdata(rdata[7:0]),
@@ -113,16 +123,24 @@ module tb_cart_save_import;
     reg [1:0] seq = 0;          // 1: AA seen, 2: 55 seen, 3: B0 seen
     reg       wr_q = 1, rd_q = 1, cs_q = 1;
     integer   data_writes = 0;
-    wire [16:0] chip_addr = (CHIP == 1) ? {bank, ad_bus} : {2'b00, ad_bus[14:0]};
+    wire [16:0] chip_addr = (CHIP == 1) ? {bank, ad_bus} : (CHIP == 5) ? {1'b0, ad_bus}
+                                        : {2'b00, ad_bus[14:0]};
     assign chip_q = chip[chip_addr];
+    reg [7:0] chip_was [0:65535];   // CHIP 5: the RAM before the import
+    integer   save_strobes = 0;     // read and write strobes on the save bus
 
     always @(posedge clk) begin
         wr_q <= wr_n;
         rd_q <= rd_n;
         cs_q <= cs_n;
+        if (!cs2_n && ((wr_n && !wr_q) || (rd_n && !rd_q)))
+            save_strobes <= save_strobes + 1;
         // a write ends with the rising edge of /WR
         if (!cs2_n && wr_n && !wr_q) begin
-            if (CHIP != 1) begin
+            if (CHIP == 5) begin
+                chip[chip_addr] <= ah_bus;
+                data_writes <= data_writes + 1;
+            end else if (CHIP != 1) begin
                 data_writes <= data_writes + 1;
             end else if (seq == 0 && ad_bus == 16'h5555 && ah_bus == 8'hAA) seq <= 1;
             else if (seq == 1 && ad_bus == 16'h2AAA && ah_bus == 8'h55)     seq <= 2;
@@ -229,8 +247,15 @@ module tb_cart_save_import;
                                      : (i * 7 + (i >> 8) * 13 + (i >> 3) * 29 + 3) & 8'hFF;
             endcase
         end
-        for (i = 0; i < 65536; i = i + 1)
+        if (CHIP == 5 && FILL == 5) begin
+            chip[16'h5555] = 8'hB0;
+            chip[16'h2AAA] = 8'h55;
+            chip[16'h0000] = 8'h00;
+        end
+        for (i = 0; i < 65536; i = i + 1) begin
             ram[i] = 16'hDEAD;
+            chip_was[i] = chip[i];
+        end
 
         // what the import should make of each chip
         want_blank = (FILL == 1) || (CHIP == 2);
@@ -238,9 +263,16 @@ module tb_cart_save_import;
             0, 2:    want_size = 2;
             1:       want_size = 3;
             3:       want_size = 0;
+            // a RAM that holds the command bytes already cannot be told from a
+            // Flash: two "banks", and the RAM as it was
+            5:       want_size = (FILL == 5) ? 3 : 2;
             // an empty 8 KiB chip does not show its size: 512 bytes, and blank
             default: want_size = (FILL == 1) ? 0 : 1;
         endcase
+        if (PROTECT != 0 && CHIP != 0 && CHIP != 2) begin
+            want_blank = 1;
+            want_size  = 2;
+        end
         // requests: pass 0 alone, passes 0 and 1, or all three
         if (CHIP == 3)
             want_requests = (FILL == 0 || FILL == 3) ? 64 : 64 + 1024 + 64;
@@ -252,6 +284,32 @@ module tb_cart_save_import;
         wait (finished);
         repeat (20) @(posedge clk);
 
+        if (PROTECT != 0 && CHIP != 0 && CHIP != 2) begin
+            // nothing reached the chip and nothing was imported
+            if (save_strobes != 0 || ee_requests != 0 || ee_nbits != 0 || ram_writes != 0 ||
+                data_writes != 0 || seq != 0 || size != want_size || !blank) begin
+                $display("ERROR: protected chip touched: %0d strobes, %0d requests, %0d words, size %0d, blank %0d",
+                         save_strobes, ee_requests, ram_writes, size, blank);
+                errors = errors + 1;
+            end
+            if (errors == 0) $display("SAVE IMPORT PASS (protected, nothing sent)");
+            else             $display("SAVE IMPORT FAIL: %0d errors", errors);
+            $finish;
+        end
+        if (CHIP == 5) begin
+            // the RAM is as it was, whatever the import made of it
+            for (i = 0; i < 65536; i = i + 1)
+                if (chip[i] !== chip_was[i]) begin
+                    if (errors < 10)
+                        $display("ERROR: RAM byte %h is %h, was %h", i, chip[i], chip_was[i]);
+                    errors = errors + 1;
+                end
+            // four bytes of one command and three put back, or three commands
+            if (data_writes != ((FILL == 5) ? 12 : 7)) begin
+                $display("ERROR: %0d writes reached the RAM", data_writes);
+                errors = errors + 1;
+            end
+        end
         if (size != want_size) begin
             $display("ERROR: size %0d, expected %0d", size, want_size);
             errors = errors + 1;
@@ -265,6 +323,8 @@ module tb_cart_save_import;
             if (EE)             expect_word = {ee_mem[2*i + 1], ee_mem[2*i]};
             else if (CHIP == 2) expect_word = ram[0];   // open bus: whatever it is, the same everywhere
             else if (CHIP == 1) expect_word = {chip[2*i + 1], chip[2*i]};
+            else if (CHIP == 5) expect_word = {chip_was[(2*i + 1) & 65535],
+                                               (i == 32768) ? 8'h01 : chip_was[(2*i) & 65535]};
             else                expect_word = {chip[(2*i + 1) & 32767], chip[(2*i) & 32767]};
             if (ram[i] !== expect_word) begin
                 if (errors < 10)
@@ -276,7 +336,7 @@ module tb_cart_save_import;
             $display("ERROR: %0d words written, %0d expected", ram_writes, words);
             errors = errors + 1;
         end
-        if (CHIP != 1 && !EE && ram[32768] !== 16'hDEAD) begin
+        if (CHIP != 1 && !(CHIP == 5 && FILL == 5) && !EE && ram[32768] !== 16'hDEAD) begin
             $display("ERROR: import wrote past 64 KiB");
             errors = errors + 1;
         end
@@ -284,7 +344,7 @@ module tb_cart_save_import;
             $display("ERROR: Flash left on bank %0d, command step %0d", bank, seq);
             errors = errors + 1;
         end
-        if (CHIP != 1 && data_writes != 0) begin
+        if (CHIP != 1 && CHIP != 5 && data_writes != 0) begin
             $display("ERROR: %0d writes reached the save bus", data_writes);
             errors = errors + 1;
         end

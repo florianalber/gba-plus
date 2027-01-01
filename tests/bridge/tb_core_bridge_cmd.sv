@@ -513,6 +513,17 @@ module tb_core_bridge_cmd;
         serve_target_command(16'h0184, 0, 0, 0, 0, 16'd0);
         expect_backup_end(1'b0, "backup into the core's own folder");
 
+        // the same when the Pocket refuses the write to the file it only
+        // claimed to create; a refused write to a file in the last folder fails
+        bk_start = 1'b1;
+        serve_target_command(16'h0192, 0, RING_A, RING_B, 32'd3, 16'd1);
+        serve_target_command(16'h0184, 0, 0, 0, 0, 16'd2);
+        serve_target_command(16'h0192, 1, RING_A, RING_B, 32'd3, 16'd0);
+        serve_target_command(16'h0184, 0, 0, 0, 0, 16'd0);
+        serve_target_command(16'h0192, 1, LONG_A, LONG_B, 32'd3, 16'd1);
+        serve_target_command(16'h0184, 0, 0, 0, 0, 16'd2);
+        expect_backup_end(1'b1, "refused write to a new file");
+
         // common refused, the core's own folder too: no write, failed
         bk_start = 1'b1;
         serve_target_command(16'h0192, 0, RING_A, RING_B, 32'd3, 16'd4);   // malformed path

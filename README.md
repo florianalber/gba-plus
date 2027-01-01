@@ -146,7 +146,10 @@ emulators and other cores read. An empty save chip is not copied. If the
 copy fails, the loading screen turns red for a moment and the game starts
 anyway; nothing on the cartridge is changed by the copy. If the folder
 `/Saves/gba/common/` does not exist, `/Saves/gba/florianalber.GBAPlus/` is
-used; the Pocket does not create either of them for this.
+used; the Pocket does not create either of them for this. With **Protect
+Cartridge Save** on, the core sends nothing to the save chip, so only SRAM
+and 64K Flash saves are copied; a 128K Flash and an EEPROM can only be read
+with commands.
 
 Saves from K3V GBA v0.1.2 with an appended 16-byte footer migrate
 automatically on the next clean exit. The bundled

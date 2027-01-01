@@ -151,7 +151,11 @@ module cart_backup #(
       WRITE_WAIT: begin
         cmd_write <= ~&settle;
         if (done_now) begin
-          if (cmd_err != 0) begin failed <= 1; state <= DONE; end
+          if (cmd_err != 0) begin
+            // a file the Pocket only claimed to create cannot be written: as a failed probe
+            if (created && !folder) begin folder <= 1; state <= OPEN; end
+            else begin failed <= 1; state <= DONE; end
+          end
           else if (created) begin probe <= 1; state <= OPEN; end
           else if (!long_pass) begin long_pass <= 1; state <= OPEN; end
           else state <= DONE;
