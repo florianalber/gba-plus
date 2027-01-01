@@ -9,7 +9,7 @@
       "description": "GBA Plus: K3V GBA fork with rewind and 2x fast forward",
       "author": "florianalber",
       "url": "https://github.com/florianalber/gba-plus",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "date_release": "2027-01-01"
     },
     "framework": {
