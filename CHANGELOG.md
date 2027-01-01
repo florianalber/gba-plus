@@ -42,6 +42,16 @@ rumble.
   Boktai games. L and R turn the console in WarioWare: Twisted! and tilt it in
   Yoshi Topsy-Turvy; the D-pad tilts it in Koro Koro Puzzle Happy Panechu!.
 
+### Fixed
+
+- **Two rare forms of a CPU instruction.** A block transfer of the user's
+  registers from an interrupt or exception mode (STM and LDM with `^`) moved
+  only r13 and r14 correctly, and r8 to r12 in FIQ mode; the other registers
+  were stored with wrong values or not loaded. Code that switches between
+  tasks uses this form. A store that has its base register in the list and
+  does not write it back (STM without `!`) stored a changed address. Both
+  errors were in the core from the start.
+
 ## v0.5.0
 
 ### Added

@@ -734,10 +734,32 @@ among their 70 tightest.
 the whole address, was removed as constant before and is live now. Whether
 that is the cause was not measured.
 
+### CPU: block transfers corrected
+
+Not a change for space: two corrections to STM and LDM in `gba_cpu` (the
+registers of user mode with the S bit, and the base register in the list
+without writeback; `tests/cpu` has the test). They add no register and change
+a few conditions, but every change to the netlist gives a new fit:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,850 | +0.088 | +0.105 | 0.088 | met |
+| 2 | 16,898 | +0.085 | +0.119 | 0.085 | met |
+| 3 | 16,919 | +0.088 | +0.027 | 0.088 | met |
+| 4 | 16,928 | +0.378 | +0.105 | 0.641 | met |
+| 10 | 16,921 | +0.353 | +0.116 | 0.633 | met |
+| 12 | 16,715 | -0.254 | +0.100 | 0.646 | failed |
+
+Seed 12, the build seed, misses setup by 0.254 ns in `sys_pll` at the slow
+corner at 0 °C, in the build and in the sweep alike. The build moves to
+**seed 4**: 16,809 to **16,928 ALMs**, setup +0.246 to +0.378 ns, hold +0.098
+to +0.105 ns. The average of the six is 16,872 ALMs (16,817 before).
+
 ### Screen formats, time display, rumble
 
-Three features added together on top of the four above (main e200136).
-Synthesis:
+Three features added together on top of the four above. All figures down to
+the sweep were measured on main e200136, before the CPU correction above was
+merged. Synthesis:
 
 | | before | after |
 |---|---|---|
@@ -769,7 +791,7 @@ Removed registers: of the new parts only bits that cannot change
 `play_clock`, equal to each other in all four words; `gba_running` in `core_top` is
 the same signal as `gbaon` in `gba_top`).
 
-The sweep:
+The sweep (e200136 with the three features, without the CPU correction):
 
 | Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
 |---|---|---|---|---|---|
@@ -781,10 +803,9 @@ The sweep:
 | 12 | 16,772 | +0.147 | +0.101 | 0.629 | met |
 
 The average rises from 16,817 to 16,855 ALMs, 38 more, where the synthesis
-estimated 236: the fitter packs the fuller chip more densely. The build stays
-on **seed 12**: 16,809 to **16,772 ALMs**, setup +0.246 to +0.147 ns, hold
-+0.098 to +0.101 ns, 250 M10K as before. That leaves 1,428 ALMs to the limit
-of 18,200.
+estimated 236: the fitter packs the fuller chip more densely. Seed 12, the
+build seed of e200136, goes from 16,809 to 16,772 ALMs, setup +0.246 to
++0.147 ns, hold +0.098 to +0.101 ns, 250 M10K as before.
 
 Four of six seeds meet timing, where all six did before. Seeds 4 and 10 miss
 it at the same two outputs and nowhere else: `cram0_lb_n` (−0.173 and −0.029

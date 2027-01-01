@@ -53,10 +53,16 @@ BENCHES = {
     # gave the first hashes with the first bench. The CPU reports instruction
     # codes that it does not know, and the random program has some, so these
     # reports must not stop the run.
+    # Two errors of that CPU in block transfers were corrected later (tests/cpu
+    # has the test): with the S bit outside user and system mode it moved only
+    # r13 and r14 correctly, and without writeback it stored the base register
+    # changed. The random program has both, so the hashes are now those of the
+    # CPU of f220f83 with the two corrections, which the CPU with the memories
+    # and the corrections gives too.
     "tb_cpu_trace": (
         ["proc_bus_gba.vhd", "reg_savestates.vhd", "gba_cpu.vhd"],
-        ("1aac07f51f4d048f", "01c90befd6765ceb", "bd99cdae0d57b81b", "64b3112bcdaf681a",
-         "4096af1409a072c3", "ff84b52de910123a"),
+        ("dd3bef8f83b58000", "fbb84698e07df4f9", "b1786375fd44c48f", "36dfd1e4c99fc175",
+         "db06c05d08053269", "43b56e82bb1f05b9"),
         ["--assert-level=none"],
     ),
     # five sums for the address of a pixel in its tile
