@@ -19,6 +19,11 @@ Not yet tested on a Pocket: Fill Screen.
 - **Every setting explained.** The core's info text on the Pocket and the
   settings table in the README say in one line what each setting does.
 
+### Fixed
+
+- **Rewind icon with the time shown.** With Show Time on, part of the orange
+  rewind icon was drawn white. It is orange again.
+
 ## v0.6.0
 
 Not yet tested on a Pocket, in simulation only: the link cable, the save
