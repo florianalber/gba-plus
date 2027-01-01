@@ -6,12 +6,15 @@
 -- Two versions that behave the same give the same file for the same SEED.
 --
 -- The registers of the other modes (words 19 to 45) are in memories that the
--- savestate bus can read only while the CPU stands still. So they are read the
--- way gba_savestates does it: now and then the bench waits for a jump, stops the
--- steps, waits until the bus is quiet and reads all words. Like gba_savestates
--- it takes a word at the second clock edge after it set the address. The
--- address still runs over these words all the time, which must not disturb the
--- CPU.
+-- savestate bus can read only while the CPU stands still, and that answer some
+-- clocks after the address. So they are read the way gba_savestates does it:
+-- now and then the bench waits for a jump, stops the steps, waits until the bus
+-- is quiet and reads all words. Like gba_savestates it sets each address with a
+-- read strobe, leaves out the first clock edge after it and takes the word at
+-- the first edge at which "done" is high. Every word gets STATE_SLOT clocks, so
+-- that a CPU that answers at once and one that answers later give the same
+-- file. The address still runs over these words all the time (without a
+-- strobe), which must not disturb the CPU.
 library IEEE; use IEEE.std_logic_1164.all; use IEEE.numeric_std.all; use IEEE.math_real.all;
 use std.textio.all;
 use work.pProc_bus_gba.all;
@@ -29,7 +32,9 @@ architecture sim of tb_cpu_trace is
   signal ss_adr : std_logic_vector(ss_b.Adr'range) := (others => '0');
   signal ss_din : std_logic_vector(ss_b.Din'range) := (others => '0');
   signal ss_rnw, ss_ena : std_logic := '0';
-  signal ss_dout_r : std_logic_vector(ss_b.Dout'range);   -- the data as gba_savestates takes it (dout_r)
+  signal ss_dout_r : std_logic_vector(ss_b.Dout'range);   -- the data and "done" as gba_savestates takes them (dout_r, done_r)
+  signal ss_done_r : std_logic;
+  constant STATE_SLOT : natural := 6;                     -- clocks for one word of a whole state
 
   signal adr, dout, lastread, dbg_pc, dbg_mixed : std_logic_vector(31 downto 0);
   signal din : std_logic_vector(31 downto 0) := (others => '0');
@@ -98,6 +103,7 @@ begin
 
   ss_b.Adr <= ss_adr; ss_b.Din <= ss_din; ss_b.bEna <= "1111"; ss_b.rnw <= ss_rnw; ss_b.ena <= ss_ena; ss_b.rst <= '0'; ss_b.acc <= "10";
   ss_dout_r <= ss_b.Dout when rising_edge(clk);
+  ss_done_r <= ss_b.done when rising_edge(clk);
   ss_b.Dout <= (others => 'Z'); ss_b.done <= 'Z';
 
   dut : entity work.gba_cpu generic map (is_simu => '0') port map (
@@ -145,8 +151,9 @@ begin
     variable v : std_logic_vector(31 downto 0);
     -- reading the state: 0 not, 1 wait for a jump, 2 wait for a quiet bus, 3 read
     variable state_phase : natural range 0 to 3 := 0;
-    variable state_wait, state_quiet, state_word : natural := 0;
-    variable state_second : boolean := false;
+    variable state_wait, state_quiet, state_word, state_clock : natural := 0;
+    variable state_taken : boolean := false;
+    variable state_value : std_logic_vector(31 downto 0);
   begin
     file_open(f, TRACE, write_mode);
     wait until rising_edge(clk); wait until rising_edge(clk);
@@ -162,8 +169,14 @@ begin
         last_outputs := outputs;
       end if;
       if state_phase = 3 then
-        if state_second then
-          write(l, c); write(l, string'(" w ")); write(l, state_word); write(l, string'(" ")); write(l, to_hstring(ss_dout_r)); writeline(f, l);
+        state_clock := state_clock + 1;
+        if state_clock >= 2 and not state_taken and ss_done_r = '1' then
+          state_taken := true; state_value := ss_dout_r;
+        end if;
+        if state_clock = STATE_SLOT then
+          write(l, c); write(l, string'(" w ")); write(l, state_word); write(l, string'(" "));
+          if state_taken then write(l, to_hstring(state_value)); else write(l, string'("no answer")); end if;
+          writeline(f, l);
         end if;
       elsif ss_rnw = '1' and (ss_index < 19 or ss_index > 45) and ss_b.Dout /= shown(ss_index) then
         write(l, c); write(l, string'(" s ")); write(l, ss_index); write(l, string'(" ")); write(l, to_hstring(ss_b.Dout)); writeline(f, l);
@@ -240,15 +253,15 @@ begin
         when 2 =>
           if ena = '1' or answer_in >= 0 or dma_left > 0 then state_quiet := 0; else state_quiet := state_quiet + 1; end if;
           if state_quiet = 24 then
-            state_phase := 3; state_word := 0; state_second := false;
-            ss_adr <= std_logic_vector(to_unsigned(0, ss_adr'length));
+            state_phase := 3; state_word := 0; state_clock := 0; state_taken := false;
+            ss_adr <= std_logic_vector(to_unsigned(0, ss_adr'length)); ss_ena <= '1';
           end if;
         when 3 =>
-          if not state_second then
-            state_second := true;
+          if state_clock < STATE_SLOT then
+            null;
           elsif state_word < 46 then
-            state_second := false; state_word := state_word + 1;
-            ss_adr <= std_logic_vector(to_unsigned(state_word, ss_adr'length));
+            state_word := state_word + 1; state_clock := 0; state_taken := false;
+            ss_adr <= std_logic_vector(to_unsigned(state_word, ss_adr'length)); ss_ena <= '1';
           else
             state_phase := 0; states := states + 1;
             ss_index := 46;                                                   -- the address stands on the last word

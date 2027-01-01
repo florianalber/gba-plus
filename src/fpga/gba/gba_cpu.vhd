@@ -287,10 +287,14 @@ architecture arch of gba_cpu is
    signal ss_bank_sel_now : integer range 0 to 7;
    signal ss_bank_now     : integer range 0 to 7;
    signal ss_bank_wr      : std_logic := '0';
+   signal ss_bank_take    : std_logic;
    signal ss_bank_sel     : integer range 0 to 7 := 0;
    signal ss_bank         : integer range 0 to 7 := 0;
    signal ss_bank_rd      : unsigned(31 downto 0);
    signal ss_bank_q       : unsigned(31 downto 0) := (others => '0');
+   signal ss_read_1       : std_logic := '0';
+   signal ss_read_2       : std_logic := '0';
+   signal ss_bank_ready   : std_logic := '0';
        
    -- ####################################
    -- internal calculation signals
@@ -757,16 +761,24 @@ begin
       iSAVESTATE_REGS : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS, i) port map (clk100, savestate_bus, std_logic_vector(regs(i)) , ss_load_regs(i));
    end generate;
    
-   -- The savestate words of the registers of the other modes. A read gets the
-   -- memories whenever the CPU does not read them itself, and the CPU stands
-   -- still during a save. The word goes through a register to the bus, so it is
-   -- valid one clock after the address: gba_savestates waits that clock after
-   -- every change of the address (bus_wait). The register keeps the long way
-   -- across the savestate bus apart from the memories.
-   -- For a write gba_savestates keeps address and data from one clock before the
-   -- strobe until one clock after it; strobe and place are taken into registers
-   -- and the memory is written in the next clock, while the reset is held (the
-   -- same timing as eProcRegLoad_gba).
+   -- The savestate words of the registers of the other modes.
+   --
+   -- The address of the savestate bus comes from far away and needs two clocks
+   -- to get here (see core_constraints.sdc). It must not be in front of the
+   -- memories, where it would be in the way of the CPU's own reads. So memory
+   -- and word (ss_bank_sel, ss_bank) are taken into registers when the address
+   -- has stood for two clocks, and only these registers go to the memories.
+   --
+   -- A read: gba_savestates sets the address together with a strobe and waits
+   -- for "done". Memory and word are taken at the second clock edge after that,
+   -- the word that was read at the third (ss_bank_q), and from then on "done"
+   -- is high. The read gets the memories whenever the CPU does not read them
+   -- itself, and the CPU stands still during a save.
+   --
+   -- A write: gba_savestates keeps address and data from one clock before the
+   -- strobe until one clock after it. Strobe, memory and word are taken into
+   -- registers and the memory is written in the next clock, while the reset is
+   -- held (the same timing as eProcRegLoad_gba).
    process (savestate_bus.Adr)
    begin
       ss_bank_hit     <= '0';
@@ -781,6 +793,8 @@ begin
       end loop;
    end process;
 
+   ss_bank_take <= '1' when (ss_read_1 = '1' or (savestate_bus.ena = '1' and savestate_bus.rnw = '0')) else '0';
+
    process (clk100)
    begin
       if rising_edge(clk100) then
@@ -789,13 +803,32 @@ begin
          else
             ss_bank_wr <= '0';
          end if;
-         ss_bank_sel <= ss_bank_sel_now;
-         ss_bank     <= ss_bank_now;
-         ss_bank_q   <= ss_bank_rd;
+
+         if (savestate_bus.ena = '1' and savestate_bus.rnw = '1') then
+            ss_read_1 <= '1';
+         else
+            ss_read_1 <= '0';
+         end if;
+         ss_read_2 <= ss_read_1;
+
+         if (ss_bank_take = '1') then
+            ss_bank_sel <= ss_bank_sel_now;
+            ss_bank     <= ss_bank_now;
+         end if;
+
+         if (ss_read_2 = '1') then
+            ss_bank_q <= ss_bank_rd;
+         end if;
+
+         if (savestate_bus.ena = '1' and savestate_bus.rnw = '1') then
+            ss_bank_ready <= '0';
+         elsif (ss_read_2 = '1') then
+            ss_bank_ready <= '1';
+         end if;
       end if;
    end process;
 
-   with ss_bank_sel_now select ss_bank_rd <=
+   with ss_bank_sel select ss_bank_rd <=
       bank_r8_rd   when 0,
       bank_r9_rd   when 1,
       bank_r10_rd  when 2,
@@ -806,11 +839,11 @@ begin
       bank_spsr_rd when others;
 
    savestate_bus.Dout <= std_logic_vector(ss_bank_q) when ss_bank_hit = '1' else (others => 'Z');
-   savestate_bus.done <= '1' when ss_bank_hit = '1' else 'Z';
+   savestate_bus.done <= ss_bank_ready when ss_bank_hit = '1' else 'Z';
 
    -- Reading: the mode switch reads the bank of the new mode. A block transfer
    -- of user registers reads bank 0 while it picks the next register. Otherwise
-   -- the savestate bus has the address.
+   -- the word that the savestate bus asked for last is read.
    bank_new       <= bank_of(cpu_mode_user_system, cpu_mode_fiq, cpu_mode_irq, cpu_mode_supervisor, cpu_mode_abort, cpu_mode_undefined);
    bank_old       <= bank_of(cpu_mode_old_user_system, cpu_mode_old_fiq, cpu_mode_old_irq, cpu_mode_old_supervisor, cpu_mode_old_abort, cpu_mode_old_undefined);
    bank_new_valid <= cpu_mode_user_system or cpu_mode_fiq or cpu_mode_irq or cpu_mode_supervisor or cpu_mode_abort or cpu_mode_undefined;
@@ -820,10 +853,10 @@ begin
 
    bank_raddr_hi  <= bank_new when execute_switchregs = '1' else
                      0        when bank_read_user = '1' else
-                     ss_bank_now;
+                     ss_bank;
    bank_raddr_lo  <= 1 when (execute_switchregs = '1' and cpu_mode_fiq = '1') else
                      0 when (execute_switchregs = '1' or bank_read_user = '1') else
-                     ss_bank_now mod 2;
+                     ss_bank mod 2;
 
    bank_r8_rd   <= bank_r8  (bank_raddr_lo);
    bank_r9_rd   <= bank_r9  (bank_raddr_lo);
@@ -895,6 +928,9 @@ begin
             if (bank_read_user = '1' and execute_block_usermoderegs = '1') then
                report "gba_cpu: mode switch while a block transfer reads a user register" severity note;
             end if;
+         end if;
+         if (ss_read_2 = '1' and ss_bank_hit = '1' and (execute_switchregs = '1' or bank_read_user = '1')) then
+            report "gba_cpu: the savestate bus reads a register of another mode while the CPU reads the memories" severity note;
          end if;
       end if;
    end process;

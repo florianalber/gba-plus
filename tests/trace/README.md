@@ -24,16 +24,21 @@ that every kind of instruction comes up often, and the CPU runs whatever it find
 Thumb, through interrupts, halts, resets and loads of its registers.
 
 The registers of the other modes (r13, r14 and SPSR of each mode, r8 to r12 of FIQ) are in
-memories, which the savestate bus can read only while the CPU does not. So the bench reads them
-the way `gba_savestates` does: now and then it waits for a jump, stops the steps, waits until
-the bus is quiet and reads the whole state, each word at the second clock edge after the
-address. A bench that has to change like this needs new hashes: record them with the new bench
-and the module as it was, after that module has given the old hashes with the old bench.
+memories, which the savestate bus can read only while the CPU does not, and which answer some
+clocks after the address. So the bench reads them the way `gba_savestates` does: now and then
+it waits for a jump, stops the steps, waits until the bus is quiet and reads the whole state.
+It sets each address with a read strobe, leaves out the first clock edge after it and takes
+the word at the first edge at which `done` is high. Every word gets six clocks, so that a CPU
+that answers at once and one that answers later give the same file; a word without an answer
+is written as such. A bench that has to change like this needs new hashes: record them with
+the new bench and the module as it was, after that module has given the old hashes with the
+old bench.
 
 In the simulation `gba_cpu` reports, with a note that begins with `gba_cpu:`, the cases in
 which the memories cannot do what the registers did (they are listed above the memories in
-`gba_cpu.vhd`), and a word that is read in the clock after it was written, which Quartus does
-not check. `run.py` fails if such a note appears.
+`gba_cpu.vhd`), a word that is read in the clock after it was written, which Quartus does
+not check, and a read over the savestate bus while the CPU reads the memories itself.
+`run.py` fails if such a note appears.
 
 ## Rewriting another module
 

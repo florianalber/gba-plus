@@ -47,15 +47,16 @@ BENCHES = {
     # simulator above 16#7FFFFFFF#; the first hashes were recorded after these
     # four were written with signed numbers, which is the same hardware.
     # For the memories the bench had to change: it reads the registers of the
-    # other modes only while the CPU stands still. These hashes were recorded
-    # with that bench and the CPU as it was before the memories (commit
-    # f220f83), which gave the first hashes with the first bench. The CPU
-    # reports instruction codes that it does not know, and the random program
-    # has some, so these reports must not stop the run.
+    # other modes only while the CPU stands still, with the read strobe and the
+    # wait for "done" of gba_savestates. These hashes were recorded with that
+    # bench and the CPU as it was before the memories (commit f220f83), which
+    # gave the first hashes with the first bench. The CPU reports instruction
+    # codes that it does not know, and the random program has some, so these
+    # reports must not stop the run.
     "tb_cpu_trace": (
         ["proc_bus_gba.vhd", "reg_savestates.vhd", "gba_cpu.vhd"],
-        ("4342a33e24131d6c", "c4e80717ed932ef0", "8b17beefd2a5dc91", "7685a651b2c6c1af",
-         "22ea924fa859fd9c", "c54c902dd6769c45"),
+        ("1aac07f51f4d048f", "01c90befd6765ceb", "bd99cdae0d57b81b", "64b3112bcdaf681a",
+         "4096af1409a072c3", "ff84b52de910123a"),
         ["--assert-level=none"],
     ),
     # five sums for the address of a pixel in its tile

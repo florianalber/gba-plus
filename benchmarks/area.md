@@ -535,14 +535,23 @@ about 20 ALMs.
 A memory has one port to read and one to write, which decides the rest:
 
 - Reading. The CPU has the port during a mode switch and while a block
-  transfer with the S bit picks a user register. At all other times the
-  savestate bus has it. `gba_savestates` reads the state only after the CPU
-  has stood still for 100 clocks, so the two never meet. The word goes through
-  a register to the savestate bus and is valid one clock after the address,
-  the clock `gba_savestates` waits after every change of the address
-  (`bus_wait`). Without this register the synthesis was 140 LUTs smaller
-  (22,561 LUTs, estimate 15,232 ALMs), but a path would lead from the control
-  of the CPU through a memory and across the whole savestate bus in one clock.
+  transfer with the S bit picks a user register. At all other times the word
+  that the savestate bus asked for last is read. `gba_savestates` reads the
+  state only after the CPU has stood still for 100 clocks, so the two never
+  meet.
+- The savestate bus. Its address comes from `gba_savestates` across the chip
+  and has two clocks for that (`core_constraints.sdc`). It must not stand in
+  front of the memories. The first fit did that: the address was decoded and
+  went straight to the read address, so a path led from it through a memory
+  into `regs` and into the word that a block transfer stores, and all six
+  seeds of the sweep missed setup by 1.0 to 1.8 ns (the table below). Now the
+  CPU takes memory and word into registers when the address has stood for two
+  clocks, and only these registers go to the memories. A read therefore takes
+  longer: `gba_savestates` sets the address with a read strobe, the CPU takes
+  memory and word at the second clock edge after it and the word that was read
+  at the third, and from then on it answers `done`, for which
+  `gba_savestates` has always waited. A save takes 54 clocks longer.
+  `gba_savestates` did not change.
 - Writing. A mode switch, a block transfer that loads a user register, and
   the load of a state, which `gba_savestates` does while it holds the reset.
 - Timing. In the Cyclone V a LUT RAM takes address and data at the rising
@@ -565,13 +574,13 @@ Synthesis, f220f83 against the change:
 
 | | before | after |
 |---|---|---|
-| `gba_cpu`, LUTs | 5,401 | 5,416 |
+| `gba_cpu`, LUTs | 5,401 | 5,300 |
 | `gba_cpu`, registers | 3,486 | 2,636 |
-| `gba_top` alone, LUTs (the selectors of the savestate bus) | 1,931 | 1,396 |
-| all, LUTs | 23,230 | 22,701 |
+| `gba_top` alone, LUTs (the selectors of the savestate bus) | 1,931 | 1,374 |
+| all, LUTs | 23,230 | 22,587 |
 | all, registers | 19,020 | 18,184 |
 | MLAB memory bits | 1,280 | 2,368 |
-| estimate, ALMs | 15,749 | 15,311 |
+| estimate, ALMs | 15,749 | 15,255 |
 
 All eight memories are in the RAM summary of `ap_core.map.rpt` as MLAB, and
 none of the new registers is under "Removed Registers".
