@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the raster phase-lock, picture brightness, screen format and time text regressions for the video path."""
+"""Run the raster phase-lock, picture brightness, scaler slot and time text regressions for the video path."""
 
 from __future__ import annotations
 

@@ -17,11 +17,12 @@ a fork of [K3V GBA](https://github.com/K3v-68/k3v-gba) that adds:
 - **Your GBA cartridges**, played from the Pocket's slot, with a copy of the
   cartridge's save on the SD card before the game starts.
 - **Link cable** for two players, for trades and two-player games.
-- **CPU Turbo** against slowdown, and the **sensor games** (Boktai, WarioWare:
-  Twisted!, Yoshi Topsy-Turvy) playable from a ROM file.
-- **Screen formats** (4:3 or the whole screen on the Pocket, 16:9 on the
-  Dock), a **clock or play time** in the corner of the picture, and **rumble**
-  for ROM files through a DS Rumble Pak in the slot.
+- **Reduce Slowdown**, a CPU turbo for games that lag on a real GBA, and the
+  **sensor games** (Boktai, WarioWare: Twisted!, Yoshi Topsy-Turvy) playable
+  from a ROM file.
+- **Fill Screen** (the whole screen of the Pocket, 16:9 on the Dock), a
+  **clock or play time** in the corner of the picture, and **rumble** for ROM
+  files through a DS Rumble Pak in the slot.
 - **Safer saves and memory timing**: protection against corrupted saves when
   you quit a game, and SDRAM timing that follows the datasheet.
 
@@ -54,10 +55,10 @@ Compared with K3V GBA v0.1.5:
 | Macros | Select + X plays a button sequence from `macro.bin`, for example a soft reset up to a shiny encounter. Written as text on the converter page `tools/macro/index.html`. |
 | Automatic RTC detection | ROM hacks with a real-time clock are recognized by their first clock command, so there is no RTC override setting to forget. |
 | Cartridge save backup | Before a cartridge game starts, the save on the cartridge is copied to a file on the SD card ("SAVE > SD" on the loading screen). |
-| CPU Turbo | The CPU runs as fast as the core lets it, while picture, sound and timers keep their speed. Takes slowdown out of games that lag on a real GBA. |
-| Sensors on buttons | For ROM files: the light on Boktai's solar sensor is a setting, L and R turn or tilt the console in WarioWare: Twisted! and Yoshi Topsy-Turvy, the D-pad tilts it in Koro Koro Puzzle. |
-| Screen formats | **Screen Format** stretches the picture on the Pocket to 4:3 or over the whole screen, **Dock Format** stretches it to 16:9 on a TV. |
-| Time display | **Time Display** puts the time of day, the time since the core was started or the total play time of the game into the top left corner. |
+| CPU turbo | With **Reduce Slowdown** the CPU runs as fast as the core lets it, while picture, sound and timers keep their speed. Takes slowdown out of games that lag on a real GBA. |
+| Sensors on buttons | For ROM files: the light on Boktai's solar sensor is a setting (**Boktai Sunlight**), L and R turn or tilt the console in WarioWare: Twisted! and Yoshi Topsy-Turvy, the D-pad tilts it in Koro Koro Puzzle. |
+| Whole screen | **Fill Screen** stretches the picture over the whole screen of the Pocket, and to 16:9 on a TV in the Dock. |
+| Time in the picture | **Show Time** puts the time of day, the time since the core was started or the total play time of the game into the top left corner. |
 | Rumble | A ROM file of a rumble game (Drill Dozer, WarioWare: Twisted!) shakes a DS Rumble Pak that sits in the Pocket's cartridge slot. |
 
 ## What was removed
@@ -66,7 +67,7 @@ Compared with K3V GBA v0.1.5:
   multi-player mode for two consoles, which trades and two-player games use.
   No third and fourth player, no GameCube link, no wireless adapter, no
   Single-Pak download play. While a link is up, and for about a second after,
-  fast forward, slow motion, rewind and CPU Turbo are off: each of them would
+  fast forward, slow motion, rewind and Reduce Slowdown are off: each of them would
   break the timing of the transfer.
 - **Fast-forward audio.** Fast forward is always silent. Normal-pitch audio at
   2x was tried and audibly pumped on the device, so it was taken out again.
@@ -91,51 +92,56 @@ folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 | X | Rewind (hold) |
 | Select + X | Start or stop the macro |
 
-| Setting | Options (default first) |
-| --- | --- |
-| Fast Forward Mode | Hold, Toggle |
-| Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
-| CPU Turbo | Off, On |
-| Picture Brightness | 100%, 50%, 25%, 10%, 5% |
-| Screen Format | 3:2 (Original), 4:3, Fill |
-| Dock Format | 3:2 (Original), 16:9 |
-| Time Display | Off, Clock, Session Time, Total Time |
-| Solar Sensor | 55%, and 0%, 15%, 30%, 42%, 70%, 85%, 100% |
-| Protect Cartridge Save | Off, On |
+| Setting | What it does | Options (default first) |
+| --- | --- | --- |
+| Reset Core | Starts the game again from the beginning. | |
+| Fast Forward Mode | How the Y button works: fast forward runs while you hold Y, or Y switches it on and off. | Hold, Toggle |
+| Fast Forward Speed | How fast the game runs on the Y button. 0.5x is slow motion. | 2x, 3x, 0.5x (Slow Motion) |
+| Reduce Slowdown | Gives the game a faster CPU, so games that stutter on a real GBA run smoothly. The game itself gets no faster. | Off, On |
+| Picture Brightness | Makes the picture darker than the Pocket's lowest brightness step, for playing in the dark. | 100%, 50%, 25%, 10%, 5% |
+| Fill Screen | Stretches the picture over the whole screen: the Pocket's own, or a TV in the Dock. Off keeps the shape of the GBA's screen. | Off, On |
+| Show Time | Small digits in the top left corner: the time of day, the time you have played since the core was started, or the total play time of the game. | Off, Clock, This Session, Total Play Time |
+| Boktai Sunlight | How much sun the solar sensor of the three Boktai games sees. No other game uses it. | 55%, and 0% to 100% in eight steps |
+| Protect Cartridge Save | For Play Cartridge: the core never writes to the save chip of your cartridge. The game cannot save while it is on. | Off, On |
+
+The Pocket's menu cannot show explanations. The core's info text on the
+Pocket (`info.txt`) has the same list with one line for each setting.
 
 Notes:
 
 - The menu is short on purpose. Rewind is always on, and there is no button
   turbo.
-- Picture Brightness makes the game darker than the Pocket's lowest backlight
-  step. It scales the colors, so black stays as bright as the backlight makes
-  it, dark scenes lose contrast and the battery lasts no longer.
-- Screen Format is for the Pocket's own screen, Dock Format for a TV. Both
-  only stretch the picture the Pocket's scaler draws: 4:3 makes it a little
-  taller, Fill covers the whole screen (10:9), 16:9 covers a TV. Nothing is
-  cut off. The Pocket switches between the two when it goes into the Dock or
-  comes out of it.
-- Time Display shows small digits in the top left corner of the game. Clock
-  is the time of day, taken from the Pocket when the core starts. Session
-  Time is how long the game has run since the core was started; it starts
-  again at 0:00 after the Pocket slept. Total Time adds up all sessions of a
-  game, up to 999 hours. Play time stands still while the Pocket's menu is
-  open. Total Time is counted whether it is shown or not and kept in a file
-  next to the save (see below); with Play Cartridge there is no such file and
-  it shows the time since the start.
+- Fast forward and slow motion are silent.
+- Reduce Slowdown does not make a game faster than it should be: games wait
+  for the picture, and the picture keeps its speed. A game that times
+  something by counting in a loop instead can run too fast with it. It is off
+  while a cartridge writes its save and while a link is up.
+- Picture Brightness scales the colors, so black stays as bright as the
+  backlight makes it, dark scenes lose contrast and the battery lasts no
+  longer.
+- Fill Screen only changes the shape the Pocket's scaler draws the picture
+  in; nothing is cut off. The GBA's picture is 3:2. On the Pocket's screen
+  (10:9) it becomes about a third taller, on a 16:9 TV about a fifth wider.
+  The Pocket switches between the two when it goes into the Dock or comes out
+  of it.
+- Show Time: Clock is the time of day, taken from the Pocket when the core
+  starts. This Session starts again at 0:00 after the Pocket slept. Total
+  Play Time adds up all sessions of a game, up to 999 hours. Play time stands
+  still while the Pocket's menu is open. The total is counted whether it is
+  shown or not and kept in a file next to the save (see below); with Play
+  Cartridge there is no such file and it shows the time since the start.
+- Boktai Sunlight is for the three Boktai games from a ROM file. With a
+  cartridge the game reads the cartridge's own sensor.
+- Protect Cartridge Save: games with an SRAM or 128K Flash save still load
+  their save and report an error when they try to save. Games with a 64K
+  Flash or EEPROM save cannot read their save while it is on and start as if
+  it were empty.
 - Rumble has no setting. Put a DS Rumble Pak into the Pocket's cartridge slot
   and start Drill Dozer or WarioWare: Twisted! from a ROM file. A Game Pak with
   a motor in the slot is driven the same way. The slot is left alone until a
   game switches its motor on, so a game without rumble sends nothing to a
   cartridge that happens to sit there. With Play Cartridge the game talks to
   its own cartridge, motor included.
-- Slow motion is silent, like fast forward.
-- CPU Turbo does not make a game faster than it should be: games wait for the
-  picture, and the picture keeps its speed. A game that times something by
-  counting in a loop instead can run too fast with it. It is off while a
-  cartridge writes its save and while a link is up.
-- Solar Sensor is the light that Boktai sees (the three Boktai games, from a
-  ROM file). With a cartridge the game reads the cartridge's own sensor.
 - In WarioWare: Twisted! L and R turn the console, in Yoshi Topsy-Turvy they
   tilt it, and in Koro Koro Puzzle Happy Panechu! the D-pad tilts it as well.
   Holding the button goes to the full angle in a quarter of a second, letting
@@ -196,13 +202,12 @@ versions.
 - Rumble needs a game from a ROM file that switches a motor on its Game Pak
   (Drill Dozer, WarioWare: Twisted!) and a DS Rumble Pak in the slot. Games
   that rumble through the Game Boy Player do not.
-- Total Time is kept for games from a ROM file only.
+- Total Play Time is kept for games from a ROM file only.
 - Play Cartridge is tested on hardware with EEPROM-save cartridges only. SRAM
   and Flash saves are tested in simulation. Sleep and wake with a cartridge
   are untested.
 - Tested in simulation only, not yet on a Pocket: the link cable, the save
-  backup of an EEPROM cartridge, the screen formats, the time display and
-  rumble. For the backup of an EEPROM cartridge the core has to find out
+  backup of an EEPROM cartridge, Fill Screen, Show Time and rumble. For the backup of an EEPROM cartridge the core has to find out
   which of the two EEPROM sizes is fitted; look at the first copy of such a
   cartridge before you rely on it.
 
