@@ -818,6 +818,30 @@ from their pins decides whether a seed passes; they have no assignment that
 keeps them at the pin. Inside the core the tightest path of seed 12 has
 +0.513 ns.
 
+Together with the CPU correction above (main 62b4945 merged in, the state
+that went to main), fitted again:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,857 | +0.087 | +0.119 | 0.087 | met |
+| 2 | 16,822 | +0.085 | +0.119 | 0.085 | met |
+| 3 | 16,898 | +0.069 | +0.118 | 0.069 | met |
+| 4 | 16,859 | +0.304 | +0.106 | 0.643 | met |
+| 10 | 16,839 | +0.407 | +0.014 | 0.599 | met |
+| 12 | 16,879 | +0.322 | +0.112 | 0.608 | met |
+
+All six seeds meet timing, seeds 4 and 10 included, which missed it without
+the CPU correction, and seed 12, which missed it with the CPU correction
+alone. The three results do not rank the seeds: each change to the netlist
+gives every seed a new placement, and a seed that passed one netlist says
+nothing about the next. The build stays on **seed 4**, the seed of main:
+16,928 to **16,859 ALMs**, setup +0.378 to +0.304 ns, hold +0.105 to
++0.106 ns, 250 M10K. The average of the six is 16,859 ALMs (16,872 with the
+CPU correction alone), so the three features cost nothing that the fit can
+show. That leaves 1,341 ALMs to the limit of 18,200. The tightest path of
+seed 4 is again `cram0_lb_n` (+0.304 ns); inside the core it has +0.529 ns.
+The hold of seed 10 (+0.014 ns) is the smallest margin of the six.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
