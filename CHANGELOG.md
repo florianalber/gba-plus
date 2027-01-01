@@ -4,7 +4,7 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
 ## Unreleased
 
-Not yet tested on a Pocket: Fill Screen.
+Not yet tested on a Pocket: Fill Screen on a TV in the Dock.
 
 ### Changed
 

@@ -207,9 +207,10 @@ versions.
   and Flash saves are tested in simulation. Sleep and wake with a cartridge
   are untested.
 - Tested in simulation only, not yet on a Pocket: the link cable, the save
-  backup of an EEPROM cartridge, Fill Screen, Show Time and rumble. For the backup of an EEPROM cartridge the core has to find out
-  which of the two EEPROM sizes is fitted; look at the first copy of such a
-  cartridge before you rely on it.
+  backup of an EEPROM cartridge, Fill Screen on a TV in the Dock, the total
+  play time kept over a restart, and rumble. For the backup of an EEPROM
+  cartridge the core has to find out which of the two EEPROM sizes is fitted;
+  look at the first copy of such a cartridge before you rely on it.
 
 ## Reporting problems
 
