@@ -26,7 +26,7 @@ entity gba_top is
       GBA_lockspeed         : in     std_logic;  -- 1 = 100% speed, 0 = max speed
       GBA_stable_ff_video   : in     std_logic;  -- 1 = hold HBlank in fast forward until drawer is idle
       GBA_ff_speed          : in     std_logic_vector(1 downto 0) := "01"; -- speed while GBA_lockspeed = 0: 00 = 0.5x (slow motion), 01 = 2x, otherwise 3x
-      GBA_cputurbo          : in     std_logic;  -- 1 = cpu free running, all other 16 mhz
+      GBA_cputurbo          : in     std_logic;  -- 1 = cpu free running, all other 16 mhz (may change while the game runs)
       GBA_flash_1m          : in     std_logic;  -- 1 when string "FLASH1M_V" is anywhere in gamepak
       CyclePrecalc          : in     std_logic_vector(15 downto 0); -- 100 seems to be ok to keep fullspeed for all games
       Underclock            : in     std_logic_vector(1 downto 0);
@@ -53,7 +53,9 @@ entity gba_top is
       cart_done             : in     std_logic := '0';
       cart_rdata            : in     std_logic_vector(15 downto 0) := (others => '0');
       specialmodule         : in     std_logic;                    -- 0 = off, 1 = use gamepak GPIO Port at address 0x080000C4..0x080000C8
-      -- solar/tilt/rumble removed to save ALMs (only affects <2% of games)
+      -- sensors of the Game Pak when the game comes from a file (with a Game Pak in the slot its own sensors answer)
+      solar_in              : in     std_logic_vector(2 downto 0) := "000";  -- Boktai: light level, 0 = dark .. 7 = full sun
+      tilt                  : in     std_logic := '0';                       -- the game reads a tilt sensor at 0x0E008200..0x0E008500
       savestate_number      : in     integer;
       -- RTC
       RTC_timestampNew      : in     std_logic;                     -- new current timestamp from system
@@ -113,7 +115,8 @@ entity gba_top is
       KeyDown               : in     std_logic;
       KeyR                  : in     std_logic;
       KeyL                  : in     std_logic;
-      -- AnalogTiltX/Y and Rumble removed (solar/gyro/tilt/rumble stripped)
+      AnalogTiltX           : in     signed(7 downto 0) := (others => '0');  -- tilt (and turn rate of the gyro), right is positive
+      AnalogTiltY           : in     signed(7 downto 0) := (others => '0');  -- tilt, down is positive
       -- Link cable I/O — Normal mode (SO/SI/SCK)
       serial_data_out       : out    std_logic;
       serial_data_in        : in     std_logic;
@@ -127,6 +130,7 @@ entity gba_top is
       serial_sc_out         : out    std_logic;
       serial_sc_in          : in     std_logic;
       serial_sc_dir         : out    std_logic;
+      link_active           : out    std_logic;                     -- link cable: a partner answers (gba_serial)
       -- debug interface
       GBA_BusAddr           : in     std_logic_vector(27 downto 0);
       GBA_BusRnW            : in     std_logic;
@@ -232,6 +236,7 @@ architecture arch of gba_top is
    signal vram_blocked         : std_logic;
    signal vram_cycle           : std_logic;
    signal gpu_render_stall     : std_logic := '0';
+   signal turbo_cycle          : std_logic := '0';
 
    signal OAMRAM_PROC_addr     : integer range 0 to 255;
    signal OAMRAM_PROC_datain   : std_logic_vector(31 downto 0);
@@ -387,7 +392,8 @@ begin
       serial_sd_dir    => serial_sd_dir,
       serial_sc_out    => serial_sc_out,
       serial_sc_in     => serial_sc_in,
-      serial_sc_dir    => serial_sc_dir
+      serial_sc_dir    => serial_sc_dir,
+      link_active      => link_active
    );
 
    -- real modules
@@ -557,7 +563,8 @@ begin
       RTC_inuse            => rtc_detected,
       RTC_initDone         => RTC_initDone,
 
-      dummy                => '0'
+      AnalogX              => AnalogTiltX,
+      solar_in             => solar_in
    );
    
    process (clk100)
@@ -693,9 +700,9 @@ begin
       cart_wdata           => cart_wdata,
       cart_done            => cart_done,
       cart_rdata           => cart_rdata,
-      tilt                 => '0',
-      AnalogTiltX          => (others => '0'),
-      AnalogTiltY          => (others => '0'),
+      tilt                 => tilt,
+      AnalogTiltX          => AnalogTiltX,
+      AnalogTiltY          => AnalogTiltY,
 
       debug_mem            => debug_mem      
    );
@@ -938,8 +945,13 @@ begin
       debug_cpu_mixed  => debug_cpu_mixed
    );
    
+   -- CPU turbo: the CPU runs as fast as it can and time comes from the pacer
+   -- instead, one cycle at a time (turbo_cycle). Picture, sound and timers keep
+   -- their speed; the game gets more done per frame.
    new_cycles       <= x"01"           when GBA_cputurbo = '1' or DEBUG_NOCPU = '1' or vram_cycle = '1' else new_cycles_cpu      ;
-   new_cycles_valid <= new_exact_cycle when GBA_cputurbo = '1' or DEBUG_NOCPU = '1' or vram_cycle = '1' else new_cycles_valid_cpu;
+   new_cycles_valid <= new_exact_cycle when DEBUG_NOCPU = '1' or vram_cycle = '1' else
+                       turbo_cycle     when GBA_cputurbo = '1' else
+                       new_cycles_valid_cpu;
    
    iREG_IRP_IE  : entity work.eProcReg_gba generic map (work.pReg_gba_system.IRP_IE ) port map  (clk100, gb_bus, REG_IRP_IE , REG_IRP_IE );
    iREG_IRP_IF  : entity work.eProcReg_gba generic map (work.pReg_gba_system.IRP_IF ) port map  (clk100, gb_bus, IRPFLags   , REG_IRP_IF , IF_written);                                                                                                                   
@@ -1020,6 +1032,7 @@ begin
          
          new_missing     <= '0';
          new_exact_cycle <= '0';
+         turbo_cycle     <= '0';
          
          new_cycles_ahead := cycles_ahead;
          if (new_cycles_valid = '1') then
@@ -1055,6 +1068,12 @@ begin
          else
             cycles_16_100   <= 0;
             new_exact_cycle <= '1';
+            -- With CPU turbo, time must stand still whenever the CPU is held (a
+            -- state is saved or loaded, a pause, the renderer is behind):
+            -- otherwise picture and timers would run on inside a snapshot.
+            if (GBA_cputurbo = '1' and sleep_savestate = '0' and sleep_external = '0' and gpu_render_stall = '0') then
+               turbo_cycle <= '1';
+            end if;
             if (new_cycles_ahead > 0) then
                new_cycles_ahead := new_cycles_ahead - 1;
             else

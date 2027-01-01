@@ -21,6 +21,7 @@ module cart_quirks (
     output reg         sram_quirk,      // Force no SRAM (emulation detection games)
     output reg         gpio_quirk,      // Enable GPIO (RTC, solar, gyro) → specialmodule
     output reg         tilt_quirk,      // Enable tilt sensor
+    output reg         tilt_pad_quirk,  // ... which the game uses in both directions (the D-pad tilts too)
     output reg         solar_quirk,     // Game has solar sensor
     output reg         memory_remap,    // Memory mirroring quirk
     output reg         sprite_quirk     // Max sprite pixels per line
@@ -32,6 +33,7 @@ module cart_quirks (
             sram_quirk    <= 1'b0;
             gpio_quirk    <= 1'b0;
             tilt_quirk    <= 1'b0;
+            tilt_pad_quirk <= 1'b0;
             solar_quirk   <= 1'b0;
             memory_remap  <= 1'b0;
             sprite_quirk  <= 1'b0;
@@ -64,7 +66,7 @@ module cart_quirks (
             if (cart_id[31:8] == "BGX") sprite_quirk <= 1; // sprite limit
 
             // === Tilt quirk only ===
-            if (cart_id[31:8] == "KHP") tilt_quirk <= 1; // tilt sensor
+            if (cart_id[31:8] == "KHP") begin tilt_quirk <= 1; tilt_pad_quirk <= 1; end // tilt sensor, both directions
             if (cart_id[31:8] == "KYG") tilt_quirk <= 1; // tilt sensor
 
             // === GPIO + Solar quirk ===

@@ -131,6 +131,36 @@ def validate_data_slots(root: Path) -> None:
         raise ValueError("RTC sidecar's first extension must be rtc")
     print("Validated separate per-ROM RTC sidecar data slot")
 
+    # Game Pak save backup: the core opens the file itself (target commands),
+    # so the Pocket must not load it, the slot must not be tied to the core's
+    # own folder (the file goes to common), and its address is where
+    # cart_backup answers with the file name. Nothing decodes writes there.
+    backup_slot = by_id.get(20)
+    if backup_slot is None:
+        raise ValueError("Game Pak save backup slot 20 is required")
+    if backup_slot.get("deferload") is not True:
+        raise ValueError("Game Pak save backup slot must be deferload")
+    if int(backup_slot.get("parameters", "0"), 0) != 0:
+        raise ValueError("Game Pak save backup slot parameters must be 0x0")
+    if backup_slot.get("nonvolatile"):
+        raise ValueError("Game Pak save backup slot must not be nonvolatile")
+    command_source = (root / "src/fpga/core/core_bridge_cmd.v").read_text(encoding="utf-8")
+    top_source = (root / "src/fpga/core/core_top.sv").read_text(encoding="utf-8")
+    struct_match = re.search(r"BACKUP_STRUCT\s*=\s*32'h([0-9A-Fa-f_]+)", command_source)
+    if not struct_match or "BACKUP_SLOT    = 16'd20" not in command_source:
+        raise ValueError("core_bridge_cmd.v must name backup slot 20 and its struct address")
+    struct_address = int(struct_match.group(1).replace("_", ""), 16)
+    if int(backup_slot["address"], 0) != struct_address:
+        raise ValueError("Game Pak save backup slot address must equal BACKUP_STRUCT")
+    region = struct_address >> 28
+    if f"32'h{region:X}xxxxxxx: bridge_rd_data <= bk_bridge_rd_data;" not in top_source:
+        raise ValueError("core_top must answer reads of the backup struct region from cart_backup")
+    if f"STRUCT_REGION = 4'h{region:X}" not in (
+        root / "src/fpga/core/cart_backup.sv"
+    ).read_text(encoding="utf-8"):
+        raise ValueError("cart_backup STRUCT_REGION must match the backup slot address")
+    print("Validated Game Pak save backup data slot")
+
 
 def validate_interact(root: Path) -> None:
     # The Pocket stores menu settings by ID: two entries with one ID share one

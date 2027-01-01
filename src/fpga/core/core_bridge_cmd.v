@@ -84,9 +84,22 @@ input   wire            savestate_load_err,
 input   wire    [9:0]   datatable_addr,
 input   wire            datatable_wren,
 input   wire    [31:0]  datatable_data,
-output  wire    [31:0]  datatable_q
+output  wire    [31:0]  datatable_q,
+
+// Target commands for the Game Pak save backup: "open file" 0x0192 and
+// "data slot write" 0x0184 on the backup slot, each started by a rising
+// edge. The slot, the bridge addresses and the parameter struct are fixed.
+input   wire            target_openfile,
+input   wire            target_write,
+input   wire    [31:0]  target_length,
+output  reg             target_done = 0,   // from command end until the next command
+output  reg     [2:0]   target_err = 0
 
 );
+
+    localparam [15:0] BACKUP_SLOT    = 16'd20;
+    localparam [31:0] BACKUP_DATA    = 32'h2000_0000;  // save export stream
+    localparam [31:0] BACKUP_STRUCT  = 32'h6000_0000;  // cart_backup's parameter struct
 
 // handle endianness
     reg     [31:0]  bridge_wr_data_in;
@@ -153,10 +166,9 @@ localparam  [3:0]   ST_DONE_ERR     = 'd15;
     
 // target
     
-    // K3V only uses the mandatory Ready-to-Run target command.  The generic
-    // dataslot/getfile/openfile target engine previously instantiated here had
-    // no driven request or parameter inputs in core_top, so retain only the
-    // target status word and the two APF-defined constant data pointers.
+    // Besides the mandatory Ready-to-Run only the two commands of the Game Pak
+    // save backup are sent, with fixed parameters. The generic
+    // dataslot/getfile/openfile target engine is left out.
     reg     [31:0]  target_0;
     localparam [31:0] TARGET_PARAM_PTR = 32'h0000_0020;
     localparam [31:0] TARGET_RESP_PTR  = 32'h0000_0040;
@@ -164,7 +176,12 @@ localparam  [3:0]   ST_DONE_ERR     = 'd15;
     localparam [1:0] TARG_ST_IDLE           = 2'd0;
     localparam [1:0] TARG_ST_READYTORUN     = 2'd1;
     localparam [1:0] TARG_ST_WAITRESULT_RTR = 2'd2;
+    localparam [1:0] TARG_ST_SLOTOP         = 2'd3;
     reg       [1:0] tstate;
+
+    reg             target_openfile_1 = 0, target_openfile_queue = 0;
+    reg             target_write_1 = 0, target_write_queue = 0;
+    reg             target_is_open = 0;
 
     reg             status_setup_done_1, status_setup_done_queue;
 
@@ -251,6 +268,11 @@ always @(posedge clk) begin
             8'h0: bridge_rd_data_out <= target_0;
             8'h4: bridge_rd_data_out <= TARGET_PARAM_PTR;
             8'h8: bridge_rd_data_out <= TARGET_RESP_PTR;
+            // open: slot, struct. write: slot, offset in the file, data, length
+            8'h20: bridge_rd_data_out <= {16'd0, BACKUP_SLOT};
+            8'h24: bridge_rd_data_out <= target_is_open ? BACKUP_STRUCT : 32'd0;
+            8'h28: bridge_rd_data_out <= BACKUP_DATA;
+            8'h2C: bridge_rd_data_out <= target_length;
             endcase
         end
         32'hF8xx2xxx: begin
@@ -313,8 +335,10 @@ always @(posedge clk) begin
             hstate <= ST_DONE_OK;
         end
         16'h0080: begin
-            // Data slot request read
-            dataslot_allcomplete <= 0;
+            // Data slot request read. The core holds the GBA in reset while
+            // all-complete is low, and nothing promises an "all complete"
+            // after the Pocket has touched the backup slot: leave it alone.
+            if (host_20[15:0] != BACKUP_SLOT) dataslot_allcomplete <= 0;
             dataslot_requestread <= 1;
             dataslot_requestread_id <= host_20[15:0];
             if(dataslot_requestread_ack) begin
@@ -326,8 +350,10 @@ always @(posedge clk) begin
         16'h0082: begin
             // Data slot request write. Reloading the macro text (slot 12)
             // while a game runs must not look like a new boot: the core
-            // holds the GBA in reset while all-complete is low.
-            if (host_20[15:0] != 16'd12) dataslot_allcomplete <= 0;
+            // holds the GBA in reset while all-complete is low. The same
+            // goes for the backup slot, whose file the core itself opens.
+            if (host_20[15:0] != 16'd12 && host_20[15:0] != BACKUP_SLOT)
+                dataslot_allcomplete <= 0;
             dataslot_requestwrite <= 1;
             dataslot_requestwrite_id <= host_20[15:0];
             dataslot_requestwrite_size <= host_24;
@@ -440,11 +466,32 @@ always @(posedge clk) begin
     
     
     // target > host command executer
+    target_openfile_1 <= target_openfile;
+    target_write_1    <= target_write;
+    if(target_openfile & ~target_openfile_1) target_openfile_queue <= 1;
+    if(target_write & ~target_write_1) target_write_queue <= 1;
+
     case(tstate)
     TARG_ST_IDLE: begin
         if(status_setup_done_queue) begin
             status_setup_done_queue <= 0;
             tstate <= TARG_ST_READYTORUN;
+        end
+        else if(target_openfile_queue | target_write_queue) begin
+            target_openfile_queue <= 0;
+            target_write_queue <= target_write_queue & target_openfile_queue;
+            target_is_open <= target_openfile_queue;
+            target_0 <= {16'h636D, target_openfile_queue ? 16'h0192 : 16'h0184};
+            target_done <= 0;
+            target_err <= 0;
+            tstate <= TARG_ST_SLOTOP;
+        end
+    end
+    TARG_ST_SLOTOP: begin
+        if(target_0[31:16] == 16'h6F6B) begin
+            target_err <= target_0[2:0];
+            target_done <= 1;
+            tstate <= TARG_ST_IDLE;
         end
     end
     TARG_ST_READYTORUN: begin

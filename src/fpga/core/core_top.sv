@@ -289,6 +289,13 @@ assign port_tran_sd_dir = serial_sd_dir;
 //   Die 0 (ce0_n): EWRAM — 256 KB at offset 0x00000 - 0x3FFFF
 //   Die 1 (ce1_n): Cart saves — 128 KB at offset 0x00000 - 0x1FFFF
 
+// Game Pak save backup, driven further down.
+wire        imp_wr;
+wire [15:0] imp_wr_addr, imp_wr_data;
+wire [1:0]  imp_size;           // 0 512 bytes, 1 8K, 2 64K, 3 128K
+wire        backup_phase;       // the save is imported; snapshot and file write run
+wire        backup_sized;       // the same a few clocks early: imp_size is valid
+wire [31:0] bk_bridge_rd_data;
 
 wire        psram_busy;
 wire        psram_read_avail;
@@ -577,6 +584,21 @@ synch_3 flash_1m_sync (
     .clk ( clk_74a )
 );
 
+// The Game Pak save backup exports what the import read: an EEPROM is 512
+// bytes or 8K. The size is across before the snapshot is asked for.
+wire       backup_sized_74;
+wire [1:0] backup_size_74;
+synch_3 #(.WIDTH(3)) backup_size_sync (
+    .i   ( {backup_sized, imp_size} ),
+    .o   ( {backup_sized_74, backup_size_74} ),
+    .clk ( clk_74a )
+);
+wire [16:0] backup_words_74 = !backup_sized_74       ? (flash_1m_s ? 17'h1_0000 : 17'h0_8000) :
+                              backup_size_74 == 2'd0 ? 17'h0_0100 :
+                              backup_size_74 == 2'd1 ? 17'h0_1000 :
+                              backup_size_74 == 2'd2 ? 17'h0_8000 : 17'h1_0000;
+wire [17:0] backup_bytes_74 = {backup_words_74, 1'b0};
+
 save_snapshot #(
     .SRAM_WAIT_CYCLES      ( 8 ),
     .SOURCE_TIMEOUT_CYCLES ( 1024 )
@@ -584,7 +606,7 @@ save_snapshot #(
     .clk                  ( clk_74a ),
     .reset_n              ( pll_core_locked_s ),
     .start                ( save_snapshot_start_74 ),
-    .word_count           ( flash_1m_s ? 17'h1_0000 : 17'h0_8000 ),
+    .word_count           ( backup_words_74 ),
     .busy                 ( save_snapshot_busy_74 ),
     .ready                ( save_snapshot_ready_74 ),
     .failed               ( save_snapshot_failed_74 ),
@@ -770,13 +792,13 @@ wire        clear_client_idle = (clr_state == CLR_IDLE) && !clr_wr;
 // Pocket issues 0x0010 before a nonvolatile flush.  Do not authorize that
 // flush merely because the boot image exists: the reset must have crossed into
 // clk_sys and every PSRAM client must be idle before the first bridge read.
-wire        save_export_quiescent_sys = !reset_n_s && reset_drain_quiesced && save_load_finalized &&
+wire        save_export_quiescent_sys = ((!reset_n_s && reset_drain_quiesced) || backup_phase) && save_load_finalized &&
     !save_loader_busy && !save_loader_grant && !psram_busy &&
     !snapshot_source_pending && clear_client_idle && bus_client_idle;
 // Keep start stable throughout copy/verify. Individual PSRAM launches remain
 // gated by save_export_quiescent_sys; transient busy must not reset the snapshot.
 assign save_snapshot_start = save_mem_ready && save_load_finalized &&
-    !save_load_failed && !reset_n_s;
+    !save_load_failed && (!reset_n_s || backup_phase);
 wire        cart_export_ready_sys = save_snapshot_ready &&
     !save_snapshot_failed && save_export_quiescent_sys;
 wire        rtc_export_ready_sys = rtc_init_done && save_export_quiescent_sys;
@@ -859,6 +881,15 @@ always @(*) begin
         psram_bank_sel   = 1;  // die 1
         psram_addr       = {6'b0, clr_addr[15:0]}; // word addr
         psram_data_in    = 16'hFFFF;
+        psram_write_high = 1;
+        psram_write_low  = 1;
+    end else if (imp_wr) begin
+        // Game Pak save import → die 1
+        psram_write_en   = 1;
+        psram_read_en    = 0;
+        psram_bank_sel   = 1;
+        psram_addr       = {6'b0, imp_wr_addr};
+        psram_data_in    = imp_wr_data;
         psram_write_high = 1;
         psram_write_low  = 1;
     end else if (snapshot_source_accept) begin
@@ -1197,6 +1228,7 @@ wire [24:0] max_rom_addr = cart_play_s ? {1'b0, cart_rom_end[25:2]}
 // Watches rom_loader_wr/data/addr during boot — no SDRAM reads needed.
 // Detection results are ready by the time dataslot_allcomplete fires.
 wire        det_flash_1m;
+wire        det_eeprom;
 wire [31:0] detected_cart_id;
 wire        det_cart_id_valid;
 
@@ -1211,6 +1243,7 @@ save_type_detector save_det (
 
     // Results
     .flash_1m        ( det_flash_1m ),
+    .eeprom          ( det_eeprom ),
     .cart_id         ( detected_cart_id ),
     .cart_id_valid   ( det_cart_id_valid )
 );
@@ -1222,6 +1255,8 @@ wire        quirk_sram;
 wire        quirk_gpio;       // → specialmodule
 wire        quirk_memory_remap; // → memory_remap
 wire        quirk_sprite;     // → maxpixels
+wire        quirk_tilt;       // the game reads a tilt sensor in the save area
+wire        quirk_tilt_pad;   // ... and tilts in both directions
 
 cart_quirks quirks (
     .clk           ( clk_sys ),
@@ -1229,7 +1264,8 @@ cart_quirks quirks (
     .valid         ( det_cart_id_valid ),
     .sram_quirk    ( quirk_sram ),
     .gpio_quirk    ( quirk_gpio ),
-    .tilt_quirk    (),
+    .tilt_quirk    ( quirk_tilt ),
+    .tilt_pad_quirk( quirk_tilt_pad ),
     .solar_quirk   (),
     .memory_remap  ( quirk_memory_remap ),
     .sprite_quirk  ( quirk_sprite )
@@ -1393,13 +1429,23 @@ wire        cart_sel_s;
 // The same holds when the host loaded no ROM and did not announce a Game Pak
 // either, whatever its notice said.
 wire        cart_nopak     = (cart_sel_s | (dataslot_allcomplete_s & ~rom_any)) & ~cart_play_s;
-// The game starts once the Game Pak's ROM has been copied.
-wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok)) | cart_nopak;
+// The game starts once the Game Pak's ROM has been copied, the save chip has
+// been read and its contents are in a file on the SD card. A backup that fails
+// does not keep the game from starting: the cartridge itself is untouched.
+wire        backup_done_sys;
+wire        backup_bad;         // the backup failed: shown for a moment
+wire        cart_boot_wait = (cart_play_s & ~(cart_copy_done & cart_copy_ok & backup_done_sys)) | cart_nopak;
+wire        imp_req, imp_rnw, imp_sram, imp_burst, imp_finished, imp_blank;
+wire [15:0] imp_addr;
+wire [7:0]  imp_wdata;
+wire        imp_start  = cart_play_s & cart_copy_done & cart_copy_ok & save_mem_ready & reset_n_s;
+wire        imp_active = imp_start & ~imp_finished;
 // Loading screen while the ROM is copied. The ROM's size is not known before
 // the copy ends, so the bar fills up to the next common size (4, 8, 16 or
 // 32 MB) and starts again at half when the copy passes it.
 wire        cart_load_on  = cart_boot_wait;
-wire [1:0]  cart_load_err = cart_nopak ? 2'd2 : (cart_copy_done & ~cart_copy_ok) ? 2'd1 : 2'd0;
+wire        cart_load_save = cart_play_s & cart_copy_done & cart_copy_ok & ~backup_bad;
+wire [1:0]  cart_load_err = cart_nopak ? 2'd2 : ((cart_copy_done & ~cart_copy_ok) | backup_bad) ? 2'd1 : 2'd0;
 wire [7:0]  cart_load_progress = cart_copy_addr[24] ? cart_copy_addr[24:17] :
                                  cart_copy_addr[23] ? cart_copy_addr[23:16] :
                                  cart_copy_addr[22] ? cart_copy_addr[22:15] : cart_copy_addr[21:14];
@@ -1424,12 +1470,12 @@ cart_bus cart (
     .rom_end    ( cart_rom_end ),
 
     // the save import owns the bus before the game starts
-    .req        ( cart_req & cart_req_q ),  // one clock late: cart_block is valid
-    .rnw        ( cart_rnw | cart_block ),
-    .sram       ( cart_sram ),
-    .burst      ( cart_burst ),
-    .addr       ( cart_addr ),
-    .wdata      ( cart_wdata ),
+    .req        ( imp_active ? imp_req : (cart_req & cart_req_q) ),  // one clock late: cart_block is valid
+    .rnw        ( imp_active ? imp_rnw : (cart_rnw | cart_block) ),
+    .sram       ( imp_active ? imp_sram : cart_sram ),
+    .burst      ( imp_active ? imp_burst : cart_burst ),
+    .addr       ( !imp_active ? cart_addr : imp_sram ? {8'd0, imp_addr} : 24'hFFFF80 ),  // EEPROM: 0x0DFFFF00
+    .wdata      ( imp_active ? {8'd0, imp_wdata} : cart_wdata ),
     .done       ( cart_done ),
     .rdata      ( cart_rdata ),
 
@@ -1444,6 +1490,89 @@ cart_bus cart (
     .rd_n       ( cart_rd_n ),
     .wr_n       ( cart_wr_n ),
     .pins_on    ( cart_pins_on )
+);
+
+// ---- Game Pak save backup ----
+// After the ROM copy the save chip is read into the save RAM, the export path
+// takes its verified snapshot, and the Pocket is asked to write that snapshot
+// to a file on the SD card. The save RAM is otherwise unused with a Game Pak.
+cart_save_import save_import (
+    .clk      ( clk_sys ),
+    .start    ( imp_start ),
+    .flash_1m ( det_flash_1m ),
+    .eeprom   ( det_eeprom ),
+    .req      ( imp_req ),
+    .rnw      ( imp_rnw ),
+    .sram     ( imp_sram ),
+    .burst    ( imp_burst ),
+    .addr     ( imp_addr ),
+    .wdata    ( imp_wdata ),
+    .done     ( cart_done ),
+    .rdata    ( cart_rdata[7:0] ),
+    .wr       ( imp_wr ),
+    .wr_addr  ( imp_wr_addr ),
+    .wr_data  ( imp_wr_data ),
+    .wr_idle  ( bus_client_idle && clear_client_idle && !psram_busy &&
+                !snapshot_source_pending && !save_loader_wr && !save_loader_grant ),
+    .finished ( imp_finished ),
+    .size     ( imp_size ),
+    .blank    ( imp_blank )
+);
+
+// A save chip that reads the same byte everywhere is empty, or there is none:
+// no file. Whatever happens to the file, the game starts: after 10 s at the
+// latest, and a failed backup shows red for 2.7 s first.
+wire bk_start_74, bk_finished_74, bk_finished_s, bk_failed_74, bk_failed_s;
+wire bk_cmd_open, bk_cmd_write, bk_cmd_done;
+wire [2:0] bk_cmd_err;
+reg        backup_done_r = 1'b0;
+reg        backup_bad_r  = 1'b0;
+reg [29:0] backup_timer  = 30'd0;
+reg  [7:0] backup_sized_q = 8'd0;
+assign backup_done_sys = backup_done_r;
+assign backup_bad      = backup_bad_r;
+assign backup_sized    = imp_start & imp_finished & ~backup_done_r;
+assign backup_phase    = backup_sized & backup_sized_q[7];
+always @(posedge clk_sys) begin
+    backup_sized_q <= backup_sized ? {backup_sized_q[6:0], 1'b1} : 8'd0;
+    if (!imp_start) begin
+        backup_done_r <= 1'b0;
+        backup_bad_r  <= 1'b0;
+        backup_timer  <= 30'd0;
+    end else if (!backup_done_r) begin
+        backup_timer <= backup_timer + 1'b1;
+        if (backup_bad_r) begin
+            if (backup_timer[28])
+                backup_done_r <= 1'b1;
+        end else if (imp_finished & (imp_blank | (bk_finished_s & ~bk_failed_s))) begin
+            backup_done_r <= 1'b1;
+        end else if ((bk_finished_s & bk_failed_s) | (imp_finished & save_snapshot_failed) | (&backup_timer)) begin
+            backup_bad_r <= 1'b1;
+            backup_timer <= 30'd0;
+        end
+    end
+end
+synch_3 s_bk_start(backup_phase & ~imp_blank & ~backup_bad_r, bk_start_74, clk_74a);
+synch_3 s_bk_finished(bk_finished_74, bk_finished_s, clk_sys);
+synch_3 s_bk_failed(bk_failed_74, bk_failed_s, clk_sys);
+
+cart_backup backup (
+    .clk            ( clk_74a ),
+    .start          ( bk_start_74 & save_snapshot_ready_74 ),
+    .title          ( cart_hdr_text[31:0] ),
+    .checksum       ( {2'b00, cart_id} ),
+    .ring           ( rtc_epoch_seconds[18:16] ),
+    .long_ring      ( rtc_epoch_seconds[23:21] ),
+    .bytes          ( backup_bytes_74 ),
+    .finished       ( bk_finished_74 ),
+    .failed         ( bk_failed_74 ),
+    .bridge_addr    ( bridge_addr ),
+    .bridge_rd      ( bridge_rd ),
+    .bridge_rd_data ( bk_bridge_rd_data ),
+    .cmd_open       ( bk_cmd_open ),
+    .cmd_write      ( bk_cmd_write ),
+    .cmd_done       ( bk_cmd_done ),
+    .cmd_err        ( bk_cmd_err )
 );
 
 // The save chip erases and programs in real time, but the game counts its
@@ -1644,6 +1773,9 @@ always @(*) begin
                 dataslot_requestread_result = 2'd2;
         end
         16'd11: dataslot_requestread_result = rtc_export_ready_s ? 2'd0 : 2'd2;
+        // Game Pak save backup: the core itself asks for this file to be
+        // written and holds its data ready before it does.
+        16'd20: dataslot_requestread_result = 2'd0;
         default: dataslot_requestread_result = 2'd1;
         endcase
     end
@@ -1761,7 +1893,13 @@ core_bridge_cmd icb (
     .datatable_addr         ( datatable_addr ),
     .datatable_wren         ( datatable_wren ),
     .datatable_data         ( datatable_data ),
-    .datatable_q            ( datatable_q )
+    .datatable_q            ( datatable_q ),
+
+    .target_openfile        ( bk_cmd_open ),
+    .target_write           ( bk_cmd_write ),
+    .target_length          ( {14'd0, backup_bytes_74} ),
+    .target_done            ( bk_cmd_done ),
+    .target_err             ( bk_cmd_err )
 
 );
 
@@ -1776,6 +1914,7 @@ always @(*) begin
     casex (bridge_addr)
     32'h2xxxxxxx: bridge_rd_data <= save_read_bridge_data;
     32'h4xxxxxxx: bridge_rd_data <= ss_bridge_rd_data;
+    32'h6xxxxxxx: bridge_rd_data <= bk_bridge_rd_data;     // file name of the Game Pak save backup
     32'hF8xxxxxx: bridge_rd_data <= cmd_bridge_rd_data;
     default:      bridge_rd_data <= 0;
     endcase
@@ -1866,6 +2005,8 @@ reg ff_toggle = 0;          // 0 = Hold, 1 = Toggle
 reg [1:0] ff_speed = 2'd1;  // 0 = 0.5x (slow motion), 1 = 2x, 2 = 3x
 reg cart_protect = 0;       // 1 = never write to the cartridge's save chip
 reg [2:0] brightness = 3'd0; // 0 = 100 %, 1 = 50 %, 2 = 25 %, 3 = 10 %, 4 = 5 % (picture_dim.sv)
+reg cpu_turbo = 0;          // 1 = the CPU runs as fast as it can, picture and sound keep their speed
+reg [2:0] solar_level = 3'd4; // light on the solar sensor of Boktai: 0 = dark .. 7 = full sun
 
 
 reg [13:0] reset_counter = 0;
@@ -1886,6 +2027,8 @@ always @(posedge clk_74a) begin
         32'h94: brightness     <= bridge_wr_data[2:0];
         32'h9C: cart_protect   <= bridge_wr_data[0];
         32'h90: ff_speed       <= bridge_wr_data[1:0];
+        32'hA0: cpu_turbo      <= bridge_wr_data[0];
+        32'hA4: solar_level    <= bridge_wr_data[2:0];
         endcase
     end
 end
@@ -1898,6 +2041,12 @@ synch_3 cart_protect_sync(cart_protect, cart_protect_s, clk_sys);
 
 wire [1:0] ff_speed_s;
 synch_3 #(.WIDTH(2)) ff_speed_sync(ff_speed, ff_speed_s, clk_sys);
+
+wire cpu_turbo_s;
+synch_3 cpu_turbo_sync(cpu_turbo, cpu_turbo_s, clk_sys);
+
+wire [2:0] solar_level_s;
+synch_3 #(.WIDTH(3)) solar_level_sync(solar_level, solar_level_s, clk_sys);
 
 wire [2:0] brightness_v;
 synch_3 #(.WIDTH(3)) brightness_sync(brightness, brightness_v, clk_vid);
@@ -1929,7 +2078,7 @@ video_adapter video_out (
 
     .ind_state       ( ind_state ),
     .load_on         ( cart_load_on ),
-    .load_save       ( 1'b0 ),
+    .load_save       ( cart_load_save ),
     .load_err        ( cart_load_err ),
     .load_progress   ( cart_load_progress ),
     .load_title      ( cart_hdr_text[127:32] ),
@@ -2053,7 +2202,49 @@ always @(posedge clk_sys) begin
         ff_toggle_state <= ~ff_toggle_state;
 end
 
-wire fast_forward = cart_ff_hold ? 1'b0 :            // cartridge is saving
+// Link cable: the two consoles exchange bits on the emulated clock, so both
+// must run at 1x without stops. While a partner is there, and for about a
+// second after, Fast Forward, slow motion and CPU turbo are off and rewind
+// neither takes snapshots (each stops the core for 2.5 ms) nor steps back.
+wire       link_active;
+reg  [5:0] link_hold_count = 6'd0;
+reg        link_hold = 1'b0;
+always @(posedge clk_sys) begin
+    link_hold <= link_active | (|link_hold_count);
+    if (reset_gba)
+        link_hold_count <= 6'd0;
+    else if (link_active)
+        link_hold_count <= 6'd63;
+    else if (gba_vblank && |link_hold_count)
+        link_hold_count <= link_hold_count - 1'b1;
+end
+
+// Sensors of Game Paks, for games that come from a file. Tilt (Yoshi
+// Topsy-Turvy, Koro Koro Puzzle) and the turn rate of WarioWare Twisted
+// come from buttons: L leans or turns left, R right; Koro Koro Puzzle tilts
+// both ways and takes the D-pad as well. The value ramps, 8 per frame
+// towards the full 127 and 16 per frame back, so a tap is a small tilt.
+function automatic signed [7:0] sensor_step(input signed [7:0] v, input minus, input plus);
+    reg signed [8:0] target, diff, step;
+    begin
+        target = (plus & ~minus) ? 9'sd127 : (minus & ~plus) ? -9'sd127 : 9'sd0;
+        step   = (plus ^ minus) ? 9'sd8 : 9'sd16;
+        diff   = target - v;
+        if (diff > step)       sensor_step = v + step[7:0];
+        else if (diff < -step) sensor_step = v - step[7:0];
+        else                   sensor_step = target[7:0];
+    end
+endfunction
+reg signed [7:0] sensor_x = 8'sd0;   // right is positive
+reg signed [7:0] sensor_y = 8'sd0;   // down is positive
+always @(posedge clk_sys) begin
+    if (gba_vblank) begin
+        sensor_x <= sensor_step(sensor_x, key_l | (quirk_tilt_pad & key_left), key_r | (quirk_tilt_pad & key_right));
+        sensor_y <= sensor_step(sensor_y, quirk_tilt_pad & key_up, quirk_tilt_pad & key_down);
+    end
+end
+
+wire fast_forward = (cart_ff_hold | link_hold) ? 1'b0 : // cartridge is saving, or a link partner is there
                     ff_toggle_s  ? ff_toggle_state : // Toggle
                     ff_button;                       // Hold (default)
 
@@ -2127,7 +2318,7 @@ rewind_ctrl rewind (
     .rate        ( rewind_rate_eff ),
     .frame_end   ( pixel_out_we && pixel_out_addr == 16'd38399 ),
     .button      ( rewind_button ),
-    .ctrl_idle   ( ss_ctrl_idle & ~apf_save_pend & ~apf_load_pend & ~cart_ff_hold ),
+    .ctrl_idle   ( ss_ctrl_idle & ~apf_save_pend & ~apf_load_pend & ~cart_ff_hold & ~link_hold ),
     .core_paused ( ss_loading | save_unload_pause | reset_gba ),
 
     .rw_save     ( rw_save ),
@@ -2224,7 +2415,7 @@ gba_top #(
     .GBA_lockspeed       ( ~fast_forward ),
     .GBA_stable_ff_video ( 1'b1 ),
     .GBA_ff_speed        ( ff_speed_s ),
-    .GBA_cputurbo        ( 1'b0 ),
+    .GBA_cputurbo        ( cpu_turbo_s & ~cart_ff_hold & ~link_hold ),
     .GBA_flash_1m        ( det_flash_1m ),
     .CyclePrecalc        ( 16'd100 ),
     .Underclock          ( 2'b00 ),
@@ -2251,7 +2442,8 @@ gba_top #(
     .rewind_mode         ( rw_mode ),
     .maxpixels           ( quirk_sprite ),
     .specialmodule       ( quirk_gpio ),
-    // solar/tilt/rumble removed to save ALMs
+    .solar_in            ( solar_level_s ),
+    .tilt                ( quirk_tilt ),
     .savestate_number    ( 0 ),
     // RTC
     .RTC_timestampNew    ( rtc_host_epoch_pulse ),
@@ -2311,8 +2503,9 @@ gba_top #(
     .KeyDown             ( key_down ),
     .KeyR                ( key_r ),
     .KeyL                ( key_l ),
-    // AnalogTiltX/Y and Rumble removed (solar/gyro/tilt/rumble stripped)
-    // Link cable pins; link logic removed, gba_serial keeps them idle (no cable)
+    .AnalogTiltX         ( sensor_x ),
+    .AnalogTiltY         ( sensor_y ),
+    // Link cable — the pins stay idle in normal serial mode
     .serial_data_out     ( serial_data_out ),
     .serial_data_in      ( port_tran_si ),
     .serial_clk_out      ( serial_clk_out ),
@@ -2325,6 +2518,7 @@ gba_top #(
     .serial_sc_out       ( serial_sc_out ),
     .serial_sc_in        ( port_tran_sck ),
     .serial_sc_dir       ( serial_sc_dir ),
+    .link_active         ( link_active ),
     // Debug (unused)
     .GBA_BusAddr         ( 28'd0 ),
     .GBA_BusRnW          ( 1'b0 ),

@@ -15,7 +15,14 @@ Source lineage retained for copyright and license compliance:
   https://github.com/K3v-68/k3v-gba
   Changes: renamed core identity, throttled fast-forward speed, rewind,
   phase-locked video raster, save protection across host reset, SDRAM
-  timing, link-port and fast-forward audio removal. See CHANGELOG.md.
+  timing, fast-forward audio removal. See CHANGELOG.md.
+  The link port (src/fpga/gba/gba_serial.vhd) is K3V GBA's two-player
+  multi-player module as of v0.1.5, with one added output that tells the
+  core a link is up.
+- Solar sensor, gyro and tilt sensor (src/fpga/gba/gba_gpioRTCSolarGyro.vhd,
+  gba_memorymux.vhd) and the CPU turbo switch are GBA_MiSTer's, which the
+  Pocket ports had left out. The turbo here only counts time while the CPU
+  may run, so that save states keep one moment.
 - EWRAM byte-enable, GPIO read-enable and automatic RTC detection changes
   follow later releases of the same Pocket port (v0.7.1, v1.1.0 and v2.0.0).
 - K3V GBA RTC, save-path, PSRAM, validation, packaging, artwork, and build
@@ -33,6 +40,9 @@ Source lineage retained for copyright and license compliance:
   27 cycles at 100.66 MHz). Passing save, EEPROM and GPIO accesses through
   to the cartridge during play, the write protection, the cartridge check in
   save states and the loading bar are GBA Plus's own.
+  The save backup (cart_save_import.sv, cart_backup.sv) is GBA Plus's own as
+  well, after GBC Plus. From BitBird GBA it takes one idea and no source
+  text: an EEPROM's size shows when it is read with the long address.
 
 Additional incorporated work includes Analogue's openFPGA framework, Intel/
 Altera generated IP, analogue-pocket-utils-derived integration patterns,

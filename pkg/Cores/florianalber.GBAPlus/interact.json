@@ -55,6 +55,26 @@
         ]
       },
       {
+        "name": "CPU Turbo",
+        "id": 34,
+        "type": "list",
+        "enabled": true,
+        "address": "0xA0",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "On",
+            "value": 1
+          }
+        ]
+      },
+      {
         "name": "Picture Brightness",
         "id": 33,
         "type": "list",
@@ -83,6 +103,50 @@
           {
             "name": "5%",
             "value": 4
+          }
+        ]
+      },
+      {
+        "name": "Solar Sensor",
+        "id": 35,
+        "type": "list",
+        "enabled": true,
+        "address": "0xA4",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 4,
+        "options": [
+          {
+            "name": "0%",
+            "value": 0
+          },
+          {
+            "name": "15%",
+            "value": 1
+          },
+          {
+            "name": "30%",
+            "value": 2
+          },
+          {
+            "name": "42%",
+            "value": 3
+          },
+          {
+            "name": "55%",
+            "value": 4
+          },
+          {
+            "name": "70%",
+            "value": 5
+          },
+          {
+            "name": "85%",
+            "value": 6
+          },
+          {
+            "name": "100%",
+            "value": 7
           }
         ]
       },

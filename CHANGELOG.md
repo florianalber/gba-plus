@@ -2,6 +2,27 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
+## Unreleased
+
+### Added
+
+- **Link cable for two players.** The link port logic of K3V GBA is back:
+  the multi-player mode for two consoles, which trades and two-player games
+  use. While a link is up, fast forward, slow motion, rewind and CPU Turbo
+  are off. No third and fourth player, GameCube link, wireless adapter or
+  Single-Pak download play.
+- **Cartridge save backup.** With Play Cartridge, the save on the cartridge is
+  copied to `/Saves/gba/common/c_<game code>..._<0-7>.sav` before the game
+  starts, with a second copy `..._L<0-7>.sav` that is replaced only every 24
+  days. Works for SRAM, Flash and EEPROM cartridges; an empty save chip is
+  not copied.
+- **CPU Turbo** (Off, On): the CPU runs as fast as the core lets it while
+  picture, sound and timers keep their speed, which takes slowdown out of
+  games that lag on a real GBA.
+- **Sensor games from a ROM file.** **Solar Sensor** sets the light for the
+  Boktai games. L and R turn the console in WarioWare: Twisted! and tilt it in
+  Yoshi Topsy-Turvy; the D-pad tilts it in Koro Koro Puzzle Happy Panechu!.
+
 ## v0.5.0
 
 ### Added

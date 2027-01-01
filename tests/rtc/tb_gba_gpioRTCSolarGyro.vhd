@@ -38,6 +38,8 @@ architecture test of tb_gba_gpioRTCSolarGyro is
    signal RTC_inuse          : std_logic;
    signal RTC_title_reset    : std_logic := '0';
    signal RTC_initDone       : std_logic;
+   signal analog_x           : signed(7 downto 0) := (others => '0');
+   signal solar_in           : std_logic_vector(2 downto 0) := "000";
 
    signal savestate_bus : proc_bus_gb_type :=
    (
@@ -116,7 +118,8 @@ begin
       RTC_title_reset    => RTC_title_reset,
       RTC_inuse          => RTC_inuse,
       RTC_initDone       => RTC_initDone,
-      dummy              => '0'
+      AnalogX            => analog_x,
+      solar_in           => solar_in
    );
 
    stimulus : process
@@ -269,6 +272,13 @@ begin
       variable initialized    : boolean := false;
       variable read_value     : std_logic_vector(3 downto 0);
       variable last_hms       : byte_array_t(0 to 2);
+      type level_array_t is array (0 to 7) of natural;
+      constant SOLAR_COUNTS   : level_array_t := (16#FA#, 16#F0#, 16#E9#, 16#D5#, 16#B4#, 16#A7#, 16#75#, 16#44#);
+      type turn_array_t is array (0 to 6) of integer;
+      constant TURNS          : turn_array_t := (0, 4, 50, -50, 110, 127, -128);
+      constant GYRO_VALUES    : turn_array_t := (16#D80#, 16#D80#, 16#D80# + 25, 16#D80# - 25, 16#D80# + 55, 16#EFF#, 16#BC1#);
+      variable solar_count    : natural;
+      variable gyro_value     : unsigned(15 downto 0);
    begin
       -- Establish deterministic GPIO FSM/savestate state first.
       reset <= '1';
@@ -438,6 +448,61 @@ begin
          severity failure;
 
       report "GPIO S-3511A protocol checks passed" severity note;
+
+      -- Solar sensor (Boktai): the game clears a counter with bit 1, clocks
+      -- it with bit 0 and watches bit 3; the count at which bit 3 rises is
+      -- the light level. The clock shares its pins with the sensor, so the
+      -- readings must not look like clock commands.
+      RTC_title_reset <= '1';
+      clock_edge;
+      RTC_title_reset <= '0';
+      set_direction(x"7");
+      for level in 0 to 7 loop
+         solar_in <= std_logic_vector(to_unsigned(level, 3));
+         drive_pins(x"2");
+         drive_pins(x"0");
+         solar_count := 0;
+         loop
+            gpio_read("00", read_value);
+            exit when read_value(3) = '1' or solar_count > 300;
+            drive_pins(x"1");
+            drive_pins(x"0");
+            solar_count := solar_count + 1;
+         end loop;
+         assert solar_count = SOLAR_COUNTS(level)
+            report "solar level " & integer'image(level) & " answers after " &
+                   integer'image(solar_count) & " clocks"
+            severity failure;
+      end loop;
+      assert RTC_inuse = '0'
+         report "solar sensor readings were taken for clock commands"
+         severity failure;
+      -- the clock still answers next to the sensor
+      read_transaction(x"67", hms_read);
+      assert hms_read(0) = last_hms(0) and hms_read(1) = last_hms(1) and RTC_inuse = '1'
+         report "clock read after solar readings returned wrong data"
+         severity failure;
+
+      -- Gyro (WarioWare Twisted): bit 0 starts a reading, bit 1 clocks the
+      -- 16 bits out on bit 2, highest first.
+      set_direction(x"B");
+      for turn in TURNS'range loop
+         analog_x <= to_signed(TURNS(turn), 8);
+         drive_pins(x"0");
+         drive_pins(x"1");
+         drive_pins(x"0");
+         for bit_index in 15 downto 0 loop
+            gpio_read("00", read_value);
+            gyro_value(bit_index) := read_value(2);
+            drive_pins(x"2");
+            drive_pins(x"0");
+         end loop;
+         assert to_integer(gyro_value) = GYRO_VALUES(turn)
+            report "gyro reads " & integer'image(to_integer(gyro_value)) & " for a turn of " &
+                   integer'image(TURNS(turn))
+            severity failure;
+      end loop;
+      report "GPIO sensor checks passed" severity note;
       finish;
       wait;
    end process;

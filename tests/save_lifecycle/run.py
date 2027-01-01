@@ -111,8 +111,29 @@ def verify_production_contract() -> None:
     require_pattern(
         top_source,
         r"assign\s+save_snapshot_start\s*=\s*save_mem_ready\s*&&\s*"
-        r"save_load_finalized\s*&&\s*!save_load_failed\s*&&\s*!reset_n_s",
+        r"save_load_finalized\s*&&\s*!save_load_failed\s*&&\s*"
+        r"\(!reset_n_s\s*\|\|\s*backup_phase\)",
         "snapshot start remains stable throughout reset-enter copy/verify",
+    )
+    # The only other owner of the snapshot is the Game Pak save backup, which
+    # runs before the game starts: the GBA must still be held while it lasts.
+    require_pattern(
+        top_source,
+        r"assign\s+backup_sized\s*=\s*imp_start\s*&\s*imp_finished\s*&\s*~backup_done_r\s*;"
+        r"\s*assign\s+backup_phase\s*=\s*backup_sized\s*&\s*backup_sized_q\[7\]\s*;",
+        "the boot backup owns the snapshot only until it has ended",
+    )
+    require_pattern(
+        top_source,
+        r"wire\s+cart_boot_wait\s*=\s*\(cart_play_s\s*&\s*~\(cart_copy_done\s*&\s*"
+        r"cart_copy_ok\s*&\s*backup_done_sys\b",
+        "the GBA stays in reset until the boot backup has ended",
+    )
+    require_pattern(
+        top_source,
+        r"wire\s+imp_start\s*=\s*cart_play_s\s*&\s*cart_copy_done\s*&\s*cart_copy_ok\s*&\s*"
+        r"save_mem_ready\s*&\s*reset_n_s\s*;",
+        "the boot backup ends with a host reset, which takes the snapshot back",
     )
     require_pattern(
         top_source,
@@ -128,9 +149,11 @@ def verify_production_contract() -> None:
     )
     require_pattern(
         top_source,
-        r"\.word_count\s*\(\s*flash_1m_s\s*\?\s*17'h1_0000\s*:\s*"
-        r"17'h0_8000\s*\)",
-        "snapshot size is selected from the synchronized clk_74a save-type bit",
+        r"wire\s+\[16:0\]\s+backup_words_74\s*=\s*!backup_sized_74\s*\?\s*"
+        r"\(flash_1m_s\s*\?\s*17'h1_0000\s*:\s*17'h0_8000\)\s*:.*?"
+        r"\.word_count\s*\(\s*backup_words_74\s*\)",
+        "snapshot size is selected from synchronized clk_74a bits: the save type, "
+        "or what the Game Pak save backup read",
     )
     if re.search(r"\.word_count\s*\(\s*save_size_sys", top_source):
         raise RuntimeError("snapshot word_count still crosses clk_sys as an unsynchronized bus")
