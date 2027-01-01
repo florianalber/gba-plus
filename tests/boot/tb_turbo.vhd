@@ -8,6 +8,8 @@
 --     timers are back at theirs
 --   * a state taken with turbo loads, and the program goes on with the next round
 --   * fast forward at 3x with turbo: time runs three times as fast and as exact
+--   * slow motion at 0.5x with turbo: time runs half as fast and as exact, and
+--     the program gets through more rounds in each period
 --   * turbo can be switched off again while the program runs
 -- Timer 1 is watched where it overflows, not where the program answers: with
 -- turbo the answer comes sooner or later with what the CPU is busy with.
@@ -45,7 +47,8 @@ architecture sim of tb_turbo is
 
   signal clk : std_logic := '0';
   signal on_i, load, save, busy, turbo, snapshot : std_logic := '0';
-  signal lockspeed : std_logic := '1';     -- '0': fast forward at 3x
+  signal lockspeed : std_logic := '1';     -- '0': the speed in "ffspeed"
+  signal ffspeed : std_logic_vector(1 downto 0) := "10";   -- 3x; "00" is 0.5x
   signal done : boolean := false;
   signal rd_ena, rd_done : std_logic := '0';
   signal rd_addr : std_logic_vector(24 downto 0);
@@ -72,7 +75,7 @@ begin
   dut : entity work.gba_top
     generic map (0, 131072, 0, 0, 0, '0', '0')
     port map (
-      clk100 => clk, GBA_on => on_i, GBA_lockspeed => lockspeed, GBA_ff_speed => "10",
+      clk100 => clk, GBA_on => on_i, GBA_lockspeed => lockspeed, GBA_ff_speed => ffspeed,
       GBA_stable_ff_video => '1', GBA_cputurbo => turbo, GBA_flash_1m => '0', CyclePrecalc => x"0064", Underclock => "00", MaxPakAddr => (others => '1'),
       SramFlashEnable => '1', memory_remap => '0', increaseSSHeaderCount => '0', save_state => save,
       load_state => load, rewind_mode => snapshot, maxpixels => '0', specialmodule => '0', savestate_number => 0,
@@ -197,7 +200,7 @@ begin
     constant PERIOD : time := 2495 * CYCLE;
     variable t0 : time;
     variable l0 : unsigned(7 downto 0);
-    variable m0, n, rounds_1x, rounds_turbo : integer;
+    variable m0, n, rounds_1x, rounds_turbo, rounds_slow : integer;
 
     procedure transfer(signal request : out std_logic; what : string) is
     begin
@@ -217,6 +220,7 @@ begin
       assert mark_wr = '1' report "FAIL: the program stands still, " & what severity failure;
       m0 := mark;
       ov_clear <= not ov_clear;
+      wait until rising_edge(clk) and ov_clear_q = ov_clear;   -- the count is 0 from here
       wait until rising_edge(clk) and ov_n = 10 for 5 ms;
       assert ov_n = 10 report "FAIL: timer 1 stopped, " & what severity failure;
       rounds := mark - m0;
@@ -266,6 +270,7 @@ begin
     assert debt /= 0 report "FAIL: the stop of the snapshot is not made up for" severity failure;
     wait for 100 us;
     ov_clear <= not ov_clear;
+    wait until rising_edge(clk) and ov_clear_q = ov_clear;
     wait until rising_edge(clk) and ov_n = 4 for 2 ms;
     assert ov_n = 4 and ov_max <= PERIOD / 2 + CYCLE and ov_min >= PERIOD / 2 - CYCLE
       report "FAIL: the stop is not made up for at double speed: timer 1 every " & time'image(ov_min) & " to " & time'image(ov_max) severity failure;
@@ -292,6 +297,16 @@ begin
     lockspeed <= '1';
     wait for 200 us;
     measure(rounds_turbo, CYCLE, "turbo at 1x again");
+
+    -- slow motion at 0.5x with turbo: time runs half as fast and as exact, and
+    -- the CPU has twice the clocks for each cycle
+    ffspeed <= "00";
+    lockspeed <= '0';
+    wait for 200 us;
+    measure(rounds_slow, CYCLE, "turbo at 0.5x", 12);
+    assert rounds_slow * 10 >= rounds_turbo * 15 report "FAIL: turbo does not use the clocks of slow motion" severity failure;
+    lockspeed <= '1';
+    ffspeed <= "10";
 
     turbo <= '0';
     wait for 200 us;
