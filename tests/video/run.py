@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the raster phase-lock and picture brightness regressions for the video path."""
+"""Run the raster phase-lock, picture brightness, screen format and time text regressions for the video path."""
 
 from __future__ import annotations
 
@@ -51,10 +51,15 @@ def main() -> int:
             run(cmd)
             run([vvp, "-n", out, "-none"])
         for top, sources in (("tb_picture_dim", ["src/fpga/core/picture_dim.sv"]),
-                             ("tb_video_adapter_dim", ["src/fpga/core/video_adapter.sv", *ADAPTER_SOURCES])):
+                             ("tb_video_adapter_dim", ["src/fpga/core/video_adapter.sv", *ADAPTER_SOURCES]),
+                             ("tb_video_adapter_time", ["src/fpga/core/video_adapter.sv", *ADAPTER_SOURCES])):
             out = str(Path(tmp) / f"{top}.vvp")
             run([iverilog, "-g2012", "-o", out, str(TEST_DIR / f"{top}.sv"), *sources])
-            run([vvp, "-n", out, "-none"])
+            result = subprocess.run([vvp, "-n", out, "-none"], cwd=REPO_ROOT, capture_output=True, text=True)
+            print(result.stdout, end="", flush=True)
+            if result.returncode != 0 or "\nPASS\n" not in "\n" + result.stdout:
+                print(result.stderr)
+                raise RuntimeError(f"{top} failed")
 
     return 0
 

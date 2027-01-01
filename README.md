@@ -19,6 +19,9 @@ a fork of [K3V GBA](https://github.com/K3v-68/k3v-gba) that adds:
 - **Link cable** for two players, for trades and two-player games.
 - **CPU Turbo** against slowdown, and the **sensor games** (Boktai, WarioWare:
   Twisted!, Yoshi Topsy-Turvy) playable from a ROM file.
+- **Screen formats** (4:3 or the whole screen on the Pocket, 16:9 on the
+  Dock), a **clock or play time** in the corner of the picture, and **rumble**
+  for ROM files through a DS Rumble Pak in the slot.
 - **Safer saves and memory timing**: protection against corrupted saves when
   you quit a game, and SDRAM timing that follows the datasheet.
 
@@ -53,6 +56,9 @@ Compared with K3V GBA v0.1.5:
 | Cartridge save backup | Before a cartridge game starts, the save on the cartridge is copied to a file on the SD card ("SAVE > SD" on the loading screen). |
 | CPU Turbo | The CPU runs as fast as the core lets it, while picture, sound and timers keep their speed. Takes slowdown out of games that lag on a real GBA. |
 | Sensors on buttons | For ROM files: the light on Boktai's solar sensor is a setting, L and R turn or tilt the console in WarioWare: Twisted! and Yoshi Topsy-Turvy, the D-pad tilts it in Koro Koro Puzzle. |
+| Screen formats | **Screen Format** stretches the picture on the Pocket to 4:3 or over the whole screen, **Dock Format** stretches it to 16:9 on a TV. |
+| Time display | **Time Display** puts the time of day, the time since the core was started or the total play time of the game into the top left corner. |
+| Rumble | A ROM file of a rumble game (Drill Dozer, WarioWare: Twisted!) shakes a DS Rumble Pak that sits in the Pocket's cartridge slot. |
 
 ## What was removed
 
@@ -91,6 +97,9 @@ folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 | Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
 | CPU Turbo | Off, On |
 | Picture Brightness | 100%, 50%, 25%, 10%, 5% |
+| Screen Format | 3:2 (Original), 4:3, Fill |
+| Dock Format | 3:2 (Original), 16:9 |
+| Time Display | Off, Clock, Session Time, Total Time |
 | Solar Sensor | 55%, and 0%, 15%, 30%, 42%, 70%, 85%, 100% |
 | Protect Cartridge Save | Off, On |
 
@@ -101,6 +110,25 @@ Notes:
 - Picture Brightness makes the game darker than the Pocket's lowest backlight
   step. It scales the colors, so black stays as bright as the backlight makes
   it, dark scenes lose contrast and the battery lasts no longer.
+- Screen Format is for the Pocket's own screen, Dock Format for a TV. Both
+  only stretch the picture the Pocket's scaler draws: 4:3 makes it a little
+  taller, Fill covers the whole screen (10:9), 16:9 covers a TV. Nothing is
+  cut off. The Pocket switches between the two when it goes into the Dock or
+  comes out of it.
+- Time Display shows small digits in the top left corner of the game. Clock
+  is the time of day, taken from the Pocket when the core starts. Session
+  Time is how long the game has run since the core was started; it starts
+  again at 0:00 after the Pocket slept. Total Time adds up all sessions of a
+  game, up to 999 hours. Play time stands still while the Pocket's menu is
+  open. Total Time is counted whether it is shown or not and kept in a file
+  next to the save (see below); with Play Cartridge there is no such file and
+  it shows the time since the start.
+- Rumble has no setting. Put a DS Rumble Pak into the Pocket's cartridge slot
+  and start Drill Dozer or WarioWare: Twisted! from a ROM file. A Game Pak with
+  a motor in the slot is driven the same way. The slot is left alone until a
+  game switches its motor on, so a game without rumble sends nothing to a
+  cartridge that happens to sit there. With Play Cartridge the game talks to
+  its own cartridge, motor included.
 - Slow motion is silent, like fast forward.
 - CPU Turbo does not make a game faster than it should be: games wait for the
   picture, and the picture keeps its speed. A game that times something by
@@ -132,7 +160,8 @@ Unchanged from K3V GBA. Saves are standard 64 or 128 KiB cartridge saves in
 `/Saves/gba/common/`, so they work with other Pocket GBA cores that use the
 common save folder. RTC games keep their clock state in a separate
 `<game>.rtc` file next to the save; other cores ignore that file, so the clock
-state does not move between cores.
+state does not move between cores. The total play time of a game is kept the
+same way, in a 16-byte file `<game>.time`.
 
 With **Play Cartridge** the save stays on the cartridge. Before the game
 starts, the core copies it to the SD card as
@@ -164,14 +193,18 @@ versions.
 - Fast-forward speed depends on how much each game uses slow cartridge memory;
   not every game reaches 3x.
 - 64 MiB GBA Video cartridges are not supported.
-- Rumble is not supported.
+- Rumble needs a game from a ROM file that switches a motor on its Game Pak
+  (Drill Dozer, WarioWare: Twisted!) and a DS Rumble Pak in the slot. Games
+  that rumble through the Game Boy Player do not.
+- Total Time is kept for games from a ROM file only.
 - Play Cartridge is tested on hardware with EEPROM-save cartridges only. SRAM
   and Flash saves are tested in simulation. Sleep and wake with a cartridge
   are untested.
-- New and so far tested in simulation only: the link cable, CPU Turbo, the
-  sensors on buttons and the cartridge save backup. For the backup of an
-  EEPROM cartridge the core has to find out which of the two EEPROM sizes is
-  fitted; look at the first copy of such a cartridge before you rely on it.
+- Tested in simulation only, not yet on a Pocket: the link cable, the save
+  backup of an EEPROM cartridge, the screen formats, the time display and
+  rumble. For the backup of an EEPROM cartridge the core has to find out
+  which of the two EEPROM sizes is fitted; look at the first copy of such a
+  cartridge before you rely on it.
 
 ## Reporting problems
 
@@ -205,7 +238,11 @@ GBA Plus exists because of the work of others:
   fork.
 - [mincer-ray/openfpga-GBA](https://github.com/mincer-ray/openfpga-GBA): the
   Pocket port K3V is derived from. The EWRAM, GPIO and RTC detection
-  changes here follow its later releases.
+  changes here follow its later releases, and so does rumble: driving a DS
+  Rumble Pak in the slot for a game that runs from a file, with its write
+  sequence and timing.
+  [spiritualized1997/openFPGA-GBA](https://github.com/spiritualized1997/openFPGA-GBA)
+  has the same feature.
 - [MiSTer GBA](https://github.com/MiSTer-devel/GBA_MiSTer) by Robert Peip
   (FPGAzumSpass) and contributors: the GBA core itself.
 - [BitBird GBA](https://github.com/kewalker/gba-core) by kewalker: the
@@ -217,6 +254,9 @@ GBA Plus exists because of the work of others:
   uses, rescaled to this core's clock. The cartridge RTL here is written
   separately and handles saves differently: the game talks to the save chip in
   the cartridge directly instead of importing the save and writing it back.
+  The screen formats and the clock, session time and total time in the
+  picture are ideas from BitBird GBA as well; the code for them is this
+  core's own.
 - [Analogue openFPGA](https://www.analogue.co/developer),
   [analogue-pocket-utils](https://github.com/agg23/analogue-pocket-utils) and
   [budude2/openfpga-GBC](https://github.com/budude2/openfpga-GBC).

@@ -68,6 +68,11 @@ output  reg             osnotify_inmenu,
 // Advance Game Pak and leaves it clear for Game Boy cartridges.
 output  reg             osnotify_cart_play,
 output  reg             osnotify_cart_sel,   // the user picked Play Cartridge, whatever is in the slot
+// The game comes from a file and the slot holds something that gets power and
+// is no Game Boy adapter: a DS Rumble Pak, or any Game Pak.
+output  reg             osnotify_slot_power,
+// OS Notify 0x00B2: the Pocket sits in the Dock.
+output  reg             osnotify_docked,
 
 output  reg             savestate_start,        // core should detect rising edge on this,
 input   wire            savestate_start_ack,    // and then assert ack for at least 1 cycle
@@ -202,6 +207,8 @@ initial begin
     osnotify_inmenu <= 0;
     osnotify_cart_play <= 0;
     osnotify_cart_sel <= 0;
+    osnotify_slot_power <= 0;
+    osnotify_docked <= 0;
     
     status_setup_done_queue <= 0;
 end
@@ -439,7 +446,14 @@ always @(posedge clk) begin
                 osnotify_cart_play <= host_20[24] & host_20[16] & host_20[15] &
                                       (host_20[7:0] == 8'h00);
                 osnotify_cart_sel  <= host_20[24];
+                osnotify_slot_power <= ~host_20[24] & host_20[16] &
+                                       (host_20[7:0] == 8'h00);
             end
+            hstate <= ST_DONE_OK;
+        end
+        16'h00B2: begin
+            // OS Notify: Docked State
+            osnotify_docked <= host_20[0];
             hstate <= ST_DONE_OK;
         end
         default: begin

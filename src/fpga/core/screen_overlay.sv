@@ -10,6 +10,8 @@
 // 2. Indicator in the game (state != 0): a small icon in the top right corner,
 //    white on a dark outline. 2x and 3x Fast Forward, 0.5x slow motion, and an
 //    orange one for rewind.
+// 3. With CLOCK, a short text in the top left corner of the game (time_len != 0):
+//    the time of day or a play time, in the small font, white on a darkened box.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
@@ -36,7 +38,8 @@ module screen_overlay #(
     parameter W = 0,              // size of the picture: 0 = measure it, else fixed
     parameter H = 0,
     parameter TEXT = 1,           // 0: no title, percentage or credit line (saves the text logic)
-    parameter LEAN = 0            // 1: fill line and label edge in fixed colours (no colour arithmetic)
+    parameter LEAN = 0,           // 1: fill line and label edge in fixed colours (no colour arithmetic)
+    parameter CLOCK = 0           // 1: time text in the game (time_len, time_txt)
 ) (
     input  wire                   clk,      // video clock
     input  wire                   ce,       // one pixel per clock with ce high (tie high if every clock is one)
@@ -50,6 +53,9 @@ module screen_overlay #(
     input  wire [8*TITLE_N-1:0]   title,       // first character in the top byte
 
     input  wire [2:0]             state,       // indicator: 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind
+
+    input  wire [2:0]             time_len,    // time text: characters, 0 = none (up to 6)
+    input  wire [23:0]            time_txt,    // 4 bits each, first in the top bits: 0-9, 10 = ":"
 
     output reg                    ovl_px  = 0, // show ovl_rgb instead of the picture
     output reg  [23:0]            ovl_rgb = 0,
@@ -92,6 +98,8 @@ module screen_overlay #(
   reg [3:0]  d_t = 0, d_o = 0;                 // digits of the percentage below 100
   reg [8:0]  ox = 0, oy = 0, tx0 = 0, ty0 = 0, sx0 = 0, sy0 = 0, cx0 = 0, cy0 = 0, ix0 = 0;
   reg [2:0]  slen = 0;                         // characters of the percentage line
+  reg [2:0]  f_klen = 0;                       // time text
+  reg [23:0] f_ktxt = 0;
 
   integer k;
   reg [3:0] len;
@@ -111,6 +119,8 @@ module screen_overlay #(
       f_err   <= load_err;
       f_tlen  <= len;
       f_state <= state;
+      f_klen  <= CLOCK != 0 ? time_len : 3'd0;
+      f_ktxt  <= time_txt;
       f_fill  <= prog_eff == 8'd255 ? 6'd0 : 6'(CH) - fill_mul[13:8];
       pct     <= prog_eff == 8'd255 ? 7'd100 : pct_mul[14:8];
     end
@@ -131,15 +141,22 @@ module screen_overlay #(
 
   // ---- text: three lines, counters along the line instead of a division ----
   // Title (5x7, pitch 6); percentage or "SAVE > SD" (3x5, pitch 4); credit (3x5, pitch 4).
+  // In the game the same counters draw the time text (3x5, pitch 4) at KX, KY.
   // ccol/cidx belong to the pixel at x.
-  wire       in_title = y >= ty0 && y < ty0 + 9'd7;
-  wire       in_sub   = y >= sy0 && y < sy0 + 9'd5;
-  wire       in_cred  = y >= cy0 && y < cy0 + 9'd5;
+  localparam KX = 4, KY = 4;
+  wire       in_time  = !f_load && f_klen != 0 && y >= 9'(KY) && y < 9'(KY + 5);
+  wire       in_title = !in_time && y >= ty0 && y < ty0 + 9'd7;
+  wire       in_sub   = !in_time && y >= sy0 && y < sy0 + 9'd5;
+  wire       in_cred  = !in_time && y >= cy0 && y < cy0 + 9'd5;
   wire       smallf    = !in_title;
-  wire [8:0] txs      = in_title ? tx0 : in_sub ? sx0 : cx0;
-  wire [4:0] tlen     = in_title ? {1'b0, f_tlen} : in_sub ? (f_save ? 5'd9 : {2'b0, slen}) :
+  wire [8:0] txs      = in_time ? 9'(KX) : in_title ? tx0 : in_sub ? sx0 : cx0;
+  wire [4:0] tlen     = in_time  ? {2'b0, f_klen} :
+                        in_title ? {1'b0, f_tlen} : in_sub ? (f_save ? 5'd9 : {2'b0, slen}) :
                         in_cred  ? 5'(CRED_LEN) : 5'd0;
-  wire [8:0] trow     = y - (in_title ? ty0 : in_sub ? sy0 : cy0);
+  wire [8:0] trow     = y - (in_time ? 9'(KY) : in_title ? ty0 : in_sub ? sy0 : cy0);
+  // the box behind the time text: two pixels around it
+  wire       in_kbox  = !f_load && f_klen != 0 && y >= 9'(KY - 2) && y < 9'(KY + 7) &&
+                        x >= 9'(KX - 2) && x < 9'(KX + 1) + {4'd0, f_klen, 2'b00};
   reg  [2:0] ccol = 0;
   reg  [4:0] cidx = 0;
   reg        cgo  = 0;                                       // the text has begun on this line
@@ -164,7 +181,19 @@ module screen_overlay #(
                   : slen == 3'd3 ? (cidx == 0 ? d_t : d_o) : d_o;
   wire [7:0] sub_ch = f_save ? SAVE_TXT[8*(8 - cidx) +: 8] :
                       cidx == pct_last ? "%" : {4'h3, dig};
-  wire [7:0] cch  = in_title ? title[8*(TITLE_N-1) - 8*cidx +: 8] :
+  reg  [3:0] kch;                                               // the time text's character
+  always @* begin
+    case (cidx[2:0])
+      3'd0:    kch = f_ktxt[23:20];
+      3'd1:    kch = f_ktxt[19:16];
+      3'd2:    kch = f_ktxt[15:12];
+      3'd3:    kch = f_ktxt[11:8];
+      3'd4:    kch = f_ktxt[7:4];
+      default: kch = f_ktxt[3:0];
+    endcase
+  end
+  wire [7:0] cch  = in_time  ? {4'h3, kch} :                    // "0".."9", ":"
+                    in_title ? title[8*(TITLE_N-1) - 8*cidx +: 8] :
                     in_sub   ? sub_ch : CREDIT[8*(CRED_N-1) - 8*cidx +: 8];
   wire [5:0] cfont = (cch >= 8'h20 && cch < 8'h60) ? cch[5:0] - 6'h20 :
                      (cch >= 8'h60 && cch < 8'h80) ? cch[5:0] :              // lower case as upper case
@@ -181,7 +210,7 @@ module screen_overlay #(
   overlay_icon icon (.state(f_state), .row(iry[3:0]), .bits(irow));
 
   reg       s1_de = 0, s1_cart = 0, s1_filled = 0, s1_line = 0, s1_wave = 0;
-  reg       s1_text = 0, s1_small = 0, s1_title = 0, s1_cred = 0;
+  reg       s1_text = 0, s1_small = 0, s1_title = 0, s1_cred = 0, s1_time = 0, s1_kbox = 0;
   reg [2:0] s1_cpos = 0;
   reg [1:0] s1_icon = 0;
   reg [10:0] s1_caddr = 0;     // addresses for the lookups, so that their results line up with stage 2
@@ -194,7 +223,9 @@ module screen_overlay #(
     s1_filled <= cyr[5:0] >= f_fill;
     s1_line   <= cyr[5:0] == f_fill && f_err == 0;
     s1_wave   <= wv[1:0] == 2'd0;
-    s1_text   <= TEXT != 0 && cgo && cidx < tlen && trow < (smallf ? 9'd5 : 9'd7) && ccol < (smallf ? 3'd3 : 3'd5);
+    s1_text   <= (TEXT != 0 || in_time) && cgo && cidx < tlen && trow < (smallf ? 9'd5 : 9'd7) && ccol < (smallf ? 3'd3 : 3'd5);
+    s1_time   <= in_time;
+    s1_kbox   <= in_kbox;
     s1_small  <= smallf;
     s1_title  <= in_title;
     s1_cred   <= in_cred && !in_sub;
@@ -221,12 +252,13 @@ module screen_overlay #(
   end endgenerate
 
   reg       s2_de = 0, s2_cart = 0, s2_filled = 0, s2_line = 0, s2_wave = 0;
-  reg       s2_text = 0, s2_small = 0, s2_title = 0, s2_cred = 0;
+  reg       s2_text = 0, s2_small = 0, s2_title = 0, s2_cred = 0, s2_time = 0, s2_kbox = 0;
   reg [2:0] s2_cpos = 0;
   reg [1:0] s2_icon = 0;
   always @(posedge clk) begin
     {s2_de, s2_cart, s2_filled, s2_line, s2_wave} <= {s1_de, s1_cart, s1_filled, s1_line, s1_wave};
     {s2_text, s2_small, s2_title, s2_cred, s2_cpos, s2_icon} <= {s1_text, s1_small, s1_title, s1_cred, s1_cpos, s1_icon};
+    {s2_time, s2_kbox} <= {s1_time, s1_kbox};
   end
 
   // ---- stage 3: colour ----
@@ -273,15 +305,15 @@ module screen_overlay #(
           default: c15 = 15'h0000;
         endcase
     end else begin
-      on  = s2_icon == 2'd2;
-      c15 = f_state == 3'd4 ? {5'd31, 5'd23, 5'd9} : 15'h7FFF;
+      on  = s2_icon == 2'd2 || (s2_time && s2_text && fbit);
+      c15 = (f_state == 3'd4 && !s2_time) ? {5'd31, 5'd23, 5'd9} : 15'h7FFF;
     end
   end
 
   always @(posedge clk) begin
     ovl_px  <= s2_de && (f_load || on);
     ovl_rgb <= {c15[14:10], c15[14:12], c15[9:5], c15[9:7], c15[4:0], c15[4:2]};
-    ovl_dim <= s2_de && !f_load && s2_icon == 2'd1;
+    ovl_dim <= s2_de && !f_load && (s2_icon == 2'd1 || s2_kbox);
   end
 
 endmodule

@@ -9,7 +9,8 @@ module tb;
   reg [8*TN-1:0] title;
   wire px, dim; wire [23:0] rgb;
   screen_overlay #(.TITLE_N(TN), .GBA(GBA), .W(240), .H(160), .TEXT(0), .LEAN(1)) dut (.clk(clk), .ce(1'b1), .de(de), .vs(vs), .load_on(load_on), .save_phase(save_phase), .load_err(err),
-    .progress(prog), .title(title), .state(state), .ovl_px(px), .ovl_rgb(rgb), .ovl_dim(dim));
+    .progress(prog), .title(title), .state(state), .time_len(3'd0), .time_txt(24'd0),
+    .ovl_px(px), .ovl_rgb(rgb), .ovl_dim(dim));
   // picture: sky gradient top, green bottom
   function [23:0] pic(input integer x, input integer y);
     begin reg [7:0] yy; yy = y; pic = y < H*2/3 ? {8'(8'd64 + yy), 8'(8'd120 + (yy >> 1)), 8'd216} : {8'd48, 8'd128, 8'd64}; end

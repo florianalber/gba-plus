@@ -44,6 +44,20 @@ Source lineage retained for copyright and license compliance:
   well, after GBC Plus. From BitBird GBA it takes one idea and no source
   text: an EEPROM's size shows when it is read with the long address.
 
+- Screen formats, the time display and rumble (the scaler slot command in
+  src/fpga/core/video_adapter.sv, play_clock.sv, rumble_pak.sv) are GBA
+  Plus's own code. The features were seen in other Pocket cores: choosing a
+  scaler slot by a menu entry and by the Dock notice (host command 0x00B2),
+  and showing the time of day, the session time and a stored total play time
+  in the picture, in BitBird GBA 0.8.0, of which no source text is included;
+  shaking a DS Rumble Pak or a rumble Game Pak in the slot for a game that
+  runs from a file, in the Pocket port named above (v2.0.0,
+  https://github.com/mincer-ray/openfpga-GBA) and in
+  https://github.com/spiritualized1997/openFPGA-GBA. From the former come
+  the two writes per change (GPIO direction, then data, with AD1 in both),
+  their step time of about 268 ns and the 2.54 ms between two moves of the
+  Rumble Pak.
+
 Additional incorporated work includes Analogue's openFPGA framework, Intel/
 Altera generated IP, analogue-pocket-utils-derived integration patterns,
 OpenGateware audio/filter components, and other contributors identified in

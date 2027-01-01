@@ -48,6 +48,16 @@ module video_adapter (
 
     input  wire [2:0]  brightness,    // clk_vid domain: menu "Picture Brightness" (picture_dim.sv)
 
+    // Text in the top left corner of the game (time of day or play time), any clock domain,
+    // sampled once per frame.
+    input  wire [2:0]  time_len,      // characters, 0 = none
+    input  wire [23:0] time_txt,      // 4 bits each, first in the top bits: 0-9, 10 = ":"
+
+    // clk_vid domain: which entry of video.json "scaler_modes" the Pocket scales the picture
+    // with (menu "Screen Format" and "Dock Format"). All entries are 240x160; they differ in
+    // the shape the picture is stretched to.
+    input  wire [2:0]  scaler_slot,
+
     // Video output to APF scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
     output reg         video_de,
@@ -242,7 +252,8 @@ module video_adapter (
         .W        ( 240 ),       // fixed size: saves the layout logic
         .H        ( 160 ),
         .TEXT     ( 1 ),         // title, percentage and credit line
-        .LEAN     ( 0 )
+        .LEAN     ( 0 ),
+        .CLOCK    ( 1 )          // time of day or play time in the game
     ) overlay (
         .clk        ( clk_vid ),
         .ce         ( vid_ce ),
@@ -254,6 +265,8 @@ module video_adapter (
         .progress   ( load_progress ),
         .title      ( load_title ),
         .state      ( ind_state ),
+        .time_len   ( time_len ),
+        .time_txt   ( time_txt ),
         .ovl_px     ( ovl_px ),
         .ovl_rgb    ( ovl_rgb ),
         .ovl_dim    ( ovl_dim )
@@ -262,9 +275,16 @@ module video_adapter (
     wire [23:0] rgb_dim    = {2'b0, rgb_shaded[23:18], 2'b0, rgb_shaded[15:10], 2'b0, rgb_shaded[7:2]}
                            + {3'b0, rgb_shaded[23:19], 3'b0, rgb_shaded[15:11], 3'b0, rgb_shaded[7:3]};
 
+    // === Scaler slot ===
+    // Outside the picture the color bits carry a command for the Pocket's scaler: function
+    // code 0 in bits 2:0 (set scaler slot), the slot in bits 23:13. It takes effect with the
+    // next frame. Slot 0 is all zero, the value this core has always sent.
+    wire [23:0] rgb_blank = {8'd0, scaler_slot, 13'd0};
+
     // === Picture Brightness (picture_dim.sv) ===
-    // Last step, so it also covers the icon and the loading screen.
-    wire [23:0] rgb_full = !active_d1 ? 24'd0 : ovl_px ? ovl_rgb : ovl_dim ? rgb_dim : rgb_shaded;
+    // Last step, so it also covers the icon and the loading screen. It passes the scaler
+    // command through unchanged.
+    wire [23:0] rgb_full = !active_d1 ? rgb_blank : ovl_px ? ovl_rgb : ovl_dim ? rgb_dim : rgb_shaded;
     wire [23:0] rgb_out;
     picture_dim dim (
         .level   ( brightness ),

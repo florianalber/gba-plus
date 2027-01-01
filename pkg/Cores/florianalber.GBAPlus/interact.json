@@ -107,6 +107,78 @@
         ]
       },
       {
+        "name": "Screen Format",
+        "id": 36,
+        "type": "list",
+        "enabled": true,
+        "address": "0xA8",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "3:2 (Original)",
+            "value": 0
+          },
+          {
+            "name": "4:3",
+            "value": 1
+          },
+          {
+            "name": "Fill",
+            "value": 2
+          }
+        ]
+      },
+      {
+        "name": "Dock Format",
+        "id": 37,
+        "type": "list",
+        "enabled": true,
+        "address": "0xAC",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "3:2 (Original)",
+            "value": 0
+          },
+          {
+            "name": "16:9",
+            "value": 1
+          }
+        ]
+      },
+      {
+        "name": "Time Display",
+        "id": 38,
+        "type": "list",
+        "enabled": true,
+        "address": "0xB0",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 0,
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "Clock",
+            "value": 1
+          },
+          {
+            "name": "Session Time",
+            "value": 2
+          },
+          {
+            "name": "Total Time",
+            "value": 3
+          }
+        ]
+      },
+      {
         "name": "Solar Sensor",
         "id": 35,
         "type": "list",

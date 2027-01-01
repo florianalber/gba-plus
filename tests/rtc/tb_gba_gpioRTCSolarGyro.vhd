@@ -39,6 +39,7 @@ architecture test of tb_gba_gpioRTCSolarGyro is
    signal RTC_title_reset    : std_logic := '0';
    signal RTC_initDone       : std_logic;
    signal analog_x           : signed(7 downto 0) := (others => '0');
+   signal rumble             : std_logic;
    signal solar_in           : std_logic_vector(2 downto 0) := "000";
 
    signal savestate_bus : proc_bus_gb_type :=
@@ -119,7 +120,8 @@ begin
       RTC_inuse          => RTC_inuse,
       RTC_initDone       => RTC_initDone,
       AnalogX            => analog_x,
-      solar_in           => solar_in
+      solar_in           => solar_in,
+      rumble             => rumble
    );
 
    stimulus : process
@@ -502,6 +504,49 @@ begin
                    integer'image(TURNS(turn))
             severity failure;
       end loop;
+      -- Motor (WarioWare Twisted, Drill Dozer): GPIO 3 as an output. The
+      -- gyro reading above left it low.
+      assert rumble = '0'
+         report "motor line high after gyro readings with GPIO 3 low"
+         severity failure;
+      drive_pins(x"8");
+      assert rumble = '1' report "motor line did not follow GPIO 3 high" severity failure;
+      -- a gyro reading while the motor runs: the line stays, the reading is right
+      analog_x <= to_signed(TURNS(TURNS'high), 8);
+      drive_pins(x"8");
+      drive_pins(x"9");
+      drive_pins(x"8");
+      for bit_index in 15 downto 0 loop
+         gpio_read("00", read_value);
+         gyro_value(bit_index) := read_value(2);
+         drive_pins(x"A");
+         drive_pins(x"8");
+         assert rumble = '1' report "motor line dropped during a gyro reading" severity failure;
+      end loop;
+      assert to_integer(gyro_value) = GYRO_VALUES(TURNS'high)
+         report "gyro reading with the motor on is wrong"
+         severity failure;
+      drive_pins(x"0");
+      assert rumble = '0' report "motor line did not follow GPIO 3 low" severity failure;
+      -- Drill Dozer: nothing but the motor on the port
+      set_direction(x"8");
+      drive_pins(x"8");
+      assert rumble = '1' report "motor line with direction 8" severity failure;
+      -- GPIO 3 made an input: the motor stops, and writes to the pin do nothing
+      set_direction(x"7");
+      assert rumble = '0' report "motor line stayed high when GPIO 3 became an input" severity failure;
+      drive_pins(x"8");
+      drive_pins(x"F");
+      assert rumble = '0' report "motor line follows GPIO 3 although it is an input" severity failure;
+      -- a game reset stops the motor
+      set_direction(x"8");
+      drive_pins(x"8");
+      assert rumble = '1' report "motor line after direction 8 again" severity failure;
+      reset <= '1';
+      clock_edge;
+      reset <= '0';
+      clock_edge;
+      assert rumble = '0' report "motor line survived a game reset" severity failure;
       report "GPIO sensor checks passed" severity note;
       finish;
       wait;

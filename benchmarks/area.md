@@ -755,6 +755,93 @@ corner at 0 °C, in the build and in the sweep alike. The build moves to
 **seed 4**: 16,809 to **16,928 ALMs**, setup +0.246 to +0.378 ns, hold +0.098
 to +0.105 ns. The average of the six is 16,872 ALMs (16,817 before).
 
+### Screen formats, time display, rumble
+
+Three features added together on top of the four above. All figures down to
+the sweep were measured on main e200136, before the CPU correction above was
+merged. Synthesis:
+
+| | before | after |
+|---|---|---|
+| all, LUTs | 24,071 | 24,569 |
+| all, registers | 18,990 | 19,300 |
+| estimate, ALMs | 16,181 | 16,417 |
+
+By module, LUTs / registers:
+
+| Module | before | after | for |
+|---|---|---|---|
+| `play_clock` | none | 303 / 180 | time display: a second from 74.25 MHz, the time of day, session and total time in decimal digits, the 16 byte record of the total with its check, the choice of the text |
+| `screen_overlay` | 548 / 146 | 594 / 178 | time display: up to six small characters and the darker box behind them |
+| `rumble_pak` | none | 73 / 39 | rumble: the 2.54 ms of the Rumble Pak and the two writes to the slot |
+| `gba_gpioRTCSolarGyro` | 791 / 383 | 795 / 384 | rumble: the motor line on GPIO 3 |
+| `core_bridge_cmd` | 248 / 331 | 253 / 334 | the Dock notice (0x00B2) and "the slot has power" from 0x00B1 |
+| `video_adapter` without the overlay | 239 / 171 | 242 / 171 | screen formats: the slot command in the blanking |
+| `core_top` alone | 704 / 616 | 811 / 625 | three settings, the choice of the scaler slot, the slot pins shared with the rumble driver, a third size word for the Pocket, one more source on the bridge's read bus |
+
+The screen formats are nearly free: the Pocket's scaler does the work, the
+core only names one of four entries of `video.json`. The time display is the
+large part, 349 LUTs and 212 registers in its two modules. The figures for
+`screen_overlay` and `video_adapter` "before" are those of v0.5.0; the two
+files did not change in between.
+
+Removed registers: of the new parts only bits that cannot change
+(`scaler_slot[2]`, four slots need two bits; the address and data bits
+`rumble_pak` never sets) and merged ones (`bridge_rd_data[7,15,29,31]` and `[28,30]` of
+`play_clock`, equal to each other in all four words; `gba_running` in `core_top` is
+the same signal as `gbaon` in `gba_top`).
+
+The sweep (e200136 with the three features, without the CPU correction):
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,889 | +0.044 | +0.117 | 0.054 | met |
+| 2 | 16,865 | +0.085 | +0.097 | 0.093 | met |
+| 3 | 16,874 | +0.087 | +0.076 | 0.094 | met |
+| 4 | 16,862 | −0.173 | +0.118 | 0.648 | missed |
+| 10 | 16,866 | −0.029 | +0.089 | 0.599 | missed |
+| 12 | 16,772 | +0.147 | +0.101 | 0.629 | met |
+
+The average rises from 16,817 to 16,855 ALMs, 38 more, where the synthesis
+estimated 236: the fitter packs the fuller chip more densely. Seed 12, the
+build seed of e200136, goes from 16,809 to 16,772 ALMs, setup +0.246 to
++0.147 ns, hold +0.098 to +0.101 ns, 250 M10K as before.
+
+Four of six seeds meet timing, where all six did before. Seeds 4 and 10 miss
+it at the same two outputs and nowhere else: `cram0_lb_n` (−0.173 and −0.029
+ns) and `cram0_oe_n` (−0.155 and −0.007 ns), from their registers in
+`psram_cram0` to the pins. These are the tightest paths of seed 12 as well
+(+0.147 and +0.196 ns) and were before this change (+0.246 at `cram0_oe_n`);
+in seeds 1, 2 and 3 the same outputs have +0.775 to +1.066 ns. Nothing in
+this change touches that memory. How far the fitter puts these two registers
+from their pins decides whether a seed passes; they have no assignment that
+keeps them at the pin. Inside the core the tightest path of seed 12 has
++0.513 ns.
+
+Together with the CPU correction above (main 62b4945 merged in, the state
+that went to main), fitted again:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,857 | +0.087 | +0.119 | 0.087 | met |
+| 2 | 16,822 | +0.085 | +0.119 | 0.085 | met |
+| 3 | 16,898 | +0.069 | +0.118 | 0.069 | met |
+| 4 | 16,859 | +0.304 | +0.106 | 0.643 | met |
+| 10 | 16,839 | +0.407 | +0.014 | 0.599 | met |
+| 12 | 16,879 | +0.322 | +0.112 | 0.608 | met |
+
+All six seeds meet timing, seeds 4 and 10 included, which missed it without
+the CPU correction, and seed 12, which missed it with the CPU correction
+alone. The three results do not rank the seeds: each change to the netlist
+gives every seed a new placement, and a seed that passed one netlist says
+nothing about the next. The build stays on **seed 4**, the seed of main:
+16,928 to **16,859 ALMs**, setup +0.378 to +0.304 ns, hold +0.105 to
++0.106 ns, 250 M10K. The average of the six is 16,859 ALMs (16,872 with the
+CPU correction alone), so the three features cost nothing that the fit can
+show. That leaves 1,341 ALMs to the limit of 18,200. The tightest path of
+seed 4 is again `cram0_lb_n` (+0.304 ns); inside the core it has +0.529 ns.
+The hold of seed 10 (+0.014 ns) is the smallest margin of the six.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
