@@ -701,6 +701,39 @@ file name (`bridge_rd_data[7,15,23,31]` of `cart_backup`, always 0 in ASCII
 and in the four file sizes) and what K3V's link module leaves unused in
 normal serial mode.
 
+The sweep:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,826 | +0.087 | +0.119 | 0.094 | met |
+| 2 | 16,859 | +0.085 | +0.067 | 0.093 | met |
+| 3 | 16,801 | +0.044 | +0.109 | 0.054 | met |
+| 4 | 16,868 | +0.162 | +0.062 | 0.643 | met |
+| 10 | 16,740 | +0.235 | +0.093 | 0.637 | met |
+| 12 | 16,809 | +0.246 | +0.098 | 0.608 | met |
+
+All six seeds meet timing. The average rises from 15,631 to 16,817 ALMs,
+1,186 more, where the synthesis estimated 926. The build stays on **seed 12**:
+15,566 to **16,809 ALMs**, setup +0.417 to +0.246 ns (the output
+`cram0_oe_n`), hold +0.113 to +0.098 ns. That leaves 1,391 ALMs to the limit
+of 18,200; the older target of 16,500 in `quartus-resource-budget.json` is
+passed by 309.
+
+In the fit of seed 12 (column "ALMs needed") `gba_serial` takes 436 ALMs, 64
+before, `cart_save_import` 137, `cart_backup` 124 and `core_bridge_cmd` 165,
+127 before.
+
+The tightest paths inside the core moved. In seed 12 they now start at the
+latched bus address of `gba_memorymux` (`adr_save`) and end in the state of
+that module, with 0.397 ns, and in the data it writes to the registers, with
+0.572; on main none of the 70 tightest paths of this seed started there, they
+were in the CPU. Seed 3 has such paths too (0.351 ns, into the address decode
+of a GPU register), seed 1 has one with 0.919, seeds 2, 4 and 10 have none
+among their 70 tightest.
+`gba_memorymux.vhd` itself did not change; its tilt sensor, which compares
+the whole address, was removed as constant before and is live now. Whether
+that is the cause was not measured.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
