@@ -235,20 +235,27 @@ assign bridge_endian_little = 0;
 // Play Cartridge: cart_bus drives the Game Pak. Directions are 0:IN, 1:OUT.
 //   bank3 = AD[7:0], bank2 = AD[15:8], bank1 = A[23:16]
 //   bank0 = {PHI, /WR, /RD, /CS}, pin30 = /CS2, pin31 = IRQ (unused)
+// Rumble (ROM file chosen, and the game has switched its motor on): rumble_pak
+// writes to a DS Rumble Pak or a rumble Game Pak in the slot. It never runs
+// together with Play Cartridge.
 wire        cart_pins_on;
 wire [15:0] cart_ad_out;
 wire        cart_ad_oe;
 wire [7:0]  cart_ah_out;
 wire        cart_ah_oe;
 wire        cart_cs_n, cart_cs2_n, cart_rd_n, cart_wr_n;
+wire        rumble_drive;
+wire [15:0] rumble_ad;
+wire        rumble_cs_n, rumble_wr_n;
 
-assign cart_tran_bank3 = cart_ad_oe ? cart_ad_out[7:0] : 8'hzz;
-assign cart_tran_bank3_dir = cart_ad_oe;
-assign cart_tran_bank2 = cart_ad_oe ? cart_ad_out[15:8] : 8'hzz;
-assign cart_tran_bank2_dir = cart_ad_oe;
-assign cart_tran_bank1 = cart_ah_oe ? cart_ah_out : 8'hzz;
-assign cart_tran_bank1_dir = cart_ah_oe;
-assign cart_tran_bank0 = {~cart_pins_on, cart_wr_n, cart_rd_n, cart_cs_n};
+assign cart_tran_bank3 = rumble_drive ? rumble_ad[7:0] : cart_ad_oe ? cart_ad_out[7:0] : 8'hzz;
+assign cart_tran_bank3_dir = rumble_drive | cart_ad_oe;
+assign cart_tran_bank2 = rumble_drive ? rumble_ad[15:8] : cart_ad_oe ? cart_ad_out[15:8] : 8'hzz;
+assign cart_tran_bank2_dir = rumble_drive | cart_ad_oe;
+assign cart_tran_bank1 = rumble_drive ? 8'h00 : cart_ah_oe ? cart_ah_out : 8'hzz;
+assign cart_tran_bank1_dir = rumble_drive | cart_ah_oe;
+assign cart_tran_bank0 = rumble_drive ? {1'b0, rumble_wr_n, 1'b1, rumble_cs_n}
+                                      : {~cart_pins_on, cart_wr_n, cart_rd_n, cart_cs_n};
 assign cart_tran_bank0_dir = 1'b1;
 assign cart_tran_pin30 = cart_pins_on ? cart_cs2_n : 1'b0;
 assign cart_tran_pin30_dir = cart_pins_on ? 1'b1 : 1'bz;
@@ -1777,6 +1784,8 @@ always @(*) begin
         // Game Pak save backup: the core itself asks for this file to be
         // written and holds its data ready before it does.
         16'd20: dataslot_requestread_result = 2'd0;
+        // Play time: the record is in registers and can be read at any time.
+        16'd13: dataslot_requestread_result = 2'd0;
         default: dataslot_requestread_result = 2'd1;
         endcase
     end
@@ -1817,6 +1826,8 @@ wire            savestate_load_ok;
 wire            savestate_load_err;
 
 wire            osnotify_inmenu;
+wire            osnotify_slot_power;
+wire            osnotify_docked;
 
 wire    [9:0]   datatable_addr;
 wire            datatable_wren;
@@ -1890,6 +1901,8 @@ core_bridge_cmd icb (
     .osnotify_inmenu        ( osnotify_inmenu ),
     .osnotify_cart_play     ( osnotify_cart_play ),
     .osnotify_cart_sel      ( osnotify_cart_sel ),
+    .osnotify_slot_power    ( osnotify_slot_power ),
+    .osnotify_docked        ( osnotify_docked ),
 
     .datatable_addr         ( datatable_addr ),
     .datatable_wren         ( datatable_wren ),
@@ -1910,21 +1923,23 @@ core_bridge_cmd icb (
 // ============================================================
 
 wire [31:0] ss_bridge_rd_data;
+wire [31:0] pt_bridge_rd_data;
 
 always @(*) begin
     casex (bridge_addr)
     32'h2xxxxxxx: bridge_rd_data <= save_read_bridge_data;
     32'h4xxxxxxx: bridge_rd_data <= ss_bridge_rd_data;
     32'h6xxxxxxx: bridge_rd_data <= bk_bridge_rd_data;     // file name of the Game Pak save backup
+    32'h7xxxxxxx: bridge_rd_data <= pt_bridge_rd_data;     // play time record (play_clock.sv)
     32'hF8xxxxxx: bridge_rd_data <= cmd_bridge_rd_data;
     default:      bridge_rd_data <= 0;
     endcase
 end
 
 
-// ---- Datatable writes: communicate cart-save and RTC-sidecar sizes ----
-// Pocket reads these values on exit. Alternate continuously between the two
-// size words so either value is restored if host bookkeeping overwrites it.
+// ---- Datatable writes: communicate cart-save, RTC-sidecar and play time sizes ----
+// Pocket reads these values on exit. Go round the size words continuously
+// so each value is restored if host bookkeeping overwrites it.
 
 // CDC: gpio/RTC selectors from clk_sys → clk_74a (stable after download)
 wire gpio_quirk_s;
@@ -1966,29 +1981,41 @@ wire        rtc_active = gpio_quirk_s | rtc_inuse_s;
 wire [31:0] save_size_bytes = flash_1m_s ? 32'h0002_0000 : 32'h0001_0000;
 wire [31:0] rtc_size_bytes = (rtc_active | rtc_record_present_s) ? 32'd16 : 32'd0;
 
-// Continuously alternate datatable port A between both size words.
+// The play time record is 16 bytes. Without a size the Pocket writes no file
+// for a game that has none yet. A game from a cartridge has no ROM file to
+// name the record after, so the slot stays empty there.
+wire [31:0] playtime_size_bytes = osnotify_cart_play ? 32'd0 : 32'd16;
+
+// Continuously go round the size words on datatable port A.
 // Writing every cycle is intentional: the Pocket OS may write to the same
 // datatable address via port B during bookkeeping, overwriting a one-shot value.
 // Continuous writes ensure the core's value is always current when the OS reads
 // it on core exit for save writeback. This is just a BRAM write port — no cost.
 // Matches the pattern used by the GBC reference core (budude2/openfpga-GBC).
-reg datatable_rtc_select;
+reg [1:0] datatable_select;
 always @(posedge clk_74a) begin
     if (~pll_core_locked_s) begin
         datatable_addr_r <= 10'd0;
         datatable_data_r <= 32'd0;
         datatable_wren_r <= 1'b0;
-        datatable_rtc_select <= 1'b0;
+        datatable_select <= 2'd0;
     end else begin
-        if (datatable_rtc_select) begin
-            datatable_addr_r <= 10'd7;      // RTC slot index 3: 3*2+1 = 7
-            datatable_data_r <= rtc_size_bytes;
-        end else begin
+        case (datatable_select)
+        2'd0: begin
             datatable_addr_r <= 10'd5;      // Save slot index 2: 2*2+1 = 5
             datatable_data_r <= save_size_bytes;
         end
+        2'd1: begin
+            datatable_addr_r <= 10'd7;      // RTC slot index 3: 3*2+1 = 7
+            datatable_data_r <= rtc_size_bytes;
+        end
+        default: begin
+            datatable_addr_r <= 10'd13;     // Play Time slot index 6: 6*2+1 = 13
+            datatable_data_r <= playtime_size_bytes;
+        end
+        endcase
         datatable_wren_r <= 1'b1;
-        datatable_rtc_select <= ~datatable_rtc_select;
+        datatable_select <= datatable_select == 2'd2 ? 2'd0 : datatable_select + 2'd1;
     end
 end
 
@@ -2008,6 +2035,9 @@ reg cart_protect = 0;       // 1 = never write to the cartridge's save chip
 reg [2:0] brightness = 3'd0; // 0 = 100 %, 1 = 50 %, 2 = 25 %, 3 = 10 %, 4 = 5 % (picture_dim.sv)
 reg cpu_turbo = 0;          // 1 = the CPU runs as fast as it can, picture and sound keep their speed
 reg [2:0] solar_level = 3'd4; // light on the solar sensor of Boktai: 0 = dark .. 7 = full sun
+reg [1:0] screen_fmt = 2'd0; // shape of the picture on the Pocket: 0 = 3:2, 1 = 4:3, 2 = fill the screen
+reg dock_fmt = 0;           // shape of the picture on a TV: 0 = 3:2, 1 = 16:9
+reg [1:0] time_mode = 2'd0; // text in the corner: 0 = none, 1 = clock, 2 = session time, 3 = total time
 
 
 reg [13:0] reset_counter = 0;
@@ -2030,9 +2060,67 @@ always @(posedge clk_74a) begin
         32'h90: ff_speed       <= bridge_wr_data[1:0];
         32'hA0: cpu_turbo      <= bridge_wr_data[0];
         32'hA4: solar_level    <= bridge_wr_data[2:0];
+        32'hA8: screen_fmt     <= bridge_wr_data[1:0];
+        32'hAC: dock_fmt       <= bridge_wr_data[0];
+        32'hB0: time_mode      <= bridge_wr_data[1:0];
         endcase
     end
 end
+
+// Screen format: the entries of video.json "scaler_modes" are the same picture
+// stretched to 3:2 (0), 4:3 (1), the Pocket's 10:9 screen (2) and 16:9 (3).
+// The Pocket tells whether it sits in the Dock (0x00B2); each place has its
+// own setting, because a shape that fills one screen is lost on the other.
+reg [2:0] scaler_slot = 3'd0;
+always @(posedge clk_74a)
+    scaler_slot <= osnotify_docked     ? (dock_fmt ? 3'd3 : 3'd0) :
+                   screen_fmt == 2'd1  ? 3'd1 :
+                   screen_fmt == 2'd2  ? 3'd2 : 3'd0;
+wire [2:0] scaler_slot_v;
+synch_3 #(.WIDTH(3)) scaler_slot_sync(scaler_slot, scaler_slot_v, clk_vid);
+
+// ---- Clock and play time (menu "Time Display") ----
+// Play time runs while the GBA is out of reset and the Pocket's menu is closed.
+reg  gba_running = 1'b0;
+always @(posedge clk_sys) gba_running <= ~reset_gba;
+
+// ---- Rumble (rumble_pak.sv) ----
+// The game's motor line goes to the cartridge slot when the game comes from a
+// file and the Pocket gives the slot power. A reset drops the line, so a
+// motor that was on is switched off.
+wire gba_rumble;
+wire slot_power_s;
+synch_3 slot_power_sync(osnotify_slot_power, slot_power_s, clk_sys);
+rumble_pak rumble (
+    .clk    ( clk_sys ),
+    .enable ( slot_power_s & ~cart_play_s ),
+    .motor  ( gba_rumble & gba_running ),
+    .drive  ( rumble_drive ),
+    .ad     ( rumble_ad ),
+    .cs_n   ( rumble_cs_n ),
+    .wr_n   ( rumble_wr_n )
+);
+wire gba_running_74;
+synch_3 gba_running_sync(gba_running, gba_running_74, clk_74a);
+
+// The text changes once a minute at most and the overlay takes it once per
+// frame, so it crosses to the video clock without a synchronizer.
+wire [2:0]  time_len;
+wire [23:0] time_txt;
+play_clock play_time (
+    .clk            ( clk_74a ),
+    .mode           ( time_mode ),
+    .rtc_valid      ( rtc_valid ),
+    .rtc_time_bcd   ( rtc_time_bcd[23:0] ),
+    .running        ( gba_running_74 & ~osnotify_inmenu ),
+    .bridge_wr      ( bridge_wr ),
+    .bridge_rd      ( bridge_rd ),
+    .bridge_addr    ( bridge_addr ),
+    .bridge_wr_data ( bridge_wr_data ),
+    .bridge_rd_data ( pt_bridge_rd_data ),
+    .disp_len       ( time_len ),
+    .disp_txt       ( time_txt )
+);
 
 // ---- CDC: menu config → clk_sys ----
 wire ff_toggle_s;
@@ -2084,6 +2172,9 @@ video_adapter video_out (
     .load_progress   ( cart_load_progress ),
     .load_title      ( cart_hdr_text[127:32] ),
     .brightness      ( brightness_v ),
+    .time_len        ( time_len ),
+    .time_txt        ( time_txt ),
+    .scaler_slot     ( scaler_slot_v ),
 
     .video_rgb  ( video_rgb ),
     .video_de   ( video_de ),
@@ -2445,6 +2536,7 @@ gba_top #(
     .specialmodule       ( quirk_gpio ),
     .solar_in            ( solar_level_s ),
     .tilt                ( quirk_tilt ),
+    .rumble              ( gba_rumble ),
     .savestate_number    ( 0 ),
     // RTC
     .RTC_timestampNew    ( rtc_host_epoch_pulse ),

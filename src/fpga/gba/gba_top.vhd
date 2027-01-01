@@ -56,6 +56,7 @@ entity gba_top is
       -- sensors of the Game Pak when the game comes from a file (with a Game Pak in the slot its own sensors answer)
       solar_in              : in     std_logic_vector(2 downto 0) := "000";  -- Boktai: light level, 0 = dark .. 7 = full sun
       tilt                  : in     std_logic := '0';                       -- the game reads a tilt sensor at 0x0E008200..0x0E008500
+      rumble                : out    std_logic;                              -- the game switches the motor of its Game Pak on (GPIO 3)
       savestate_number      : in     integer;
       -- RTC
       RTC_timestampNew      : in     std_logic;                     -- new current timestamp from system
@@ -564,7 +565,8 @@ begin
       RTC_initDone         => RTC_initDone,
 
       AnalogX              => AnalogTiltX,
-      solar_in             => solar_in
+      solar_in             => solar_in,
+      rumble               => rumble
    );
    
    process (clk100)

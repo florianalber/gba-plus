@@ -847,6 +847,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../core/video_adapter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/picture_dim.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/screen_overlay.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/screen_overlay_rom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../core/play_clock.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/audio_mixer.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/sound_i2s.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../pocket/sync_fifo.sv
@@ -864,6 +865,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../core/reset_drain_gate.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_save_import.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/cart_backup.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../core/rumble_pak.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/save_state_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/rewind_ctrl.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../core/macro_player.sv

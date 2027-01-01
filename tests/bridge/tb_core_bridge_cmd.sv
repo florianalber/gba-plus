@@ -62,6 +62,9 @@ module tb_core_bridge_cmd;
     reg         savestate_load_ok = 1'b0;
     reg         savestate_load_err = 1'b0;
     wire        osnotify_inmenu;
+    wire        osnotify_cart_play;
+    wire        osnotify_slot_power;
+    wire        osnotify_docked;
 
     reg  [9:0]  datatable_addr = 10'd0;
     reg         datatable_wren = 1'b0;
@@ -102,6 +105,9 @@ module tb_core_bridge_cmd;
         .savestate_size(savestate_size),
         .savestate_maxloadsize(savestate_maxloadsize),
         .osnotify_inmenu(osnotify_inmenu),
+        .osnotify_cart_play(osnotify_cart_play),
+        .osnotify_slot_power(osnotify_slot_power),
+        .osnotify_docked(osnotify_docked),
         .savestate_start(savestate_start),
         .savestate_start_ack(savestate_start_ack),
         .savestate_start_busy(savestate_start_busy),
@@ -357,9 +363,57 @@ module tb_core_bridge_cmd;
         immediate_host_command(16'h0010, 16'd0, "reset enter");
         if (reset_n !== 1'b0)
             $fatal(1, "reset-enter command did not clear reset_n");
+
+        // What sits in the slot is told while the core is in reset. A game from
+        // a file with a powered slot and no adapter: the rumble driver may use it.
+        if (osnotify_slot_power !== 1'b0 || osnotify_cart_play !== 1'b0 || osnotify_docked !== 1'b0)
+            $fatal(1, "slot and dock notifications do not start cleared");
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0001_0000);
+        immediate_host_command(16'h00B1, 16'd0, "slot: file game, power, no adapter");
+        if (osnotify_slot_power !== 1'b1 || osnotify_cart_play !== 1'b0)
+            $fatal(1, "powered slot with a file game was not reported");
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0001_0001);
+        immediate_host_command(16'h00B1, 16'd0, "slot: file game, adapter 1");
+        if (osnotify_slot_power !== 1'b0)
+            $fatal(1, "a cartridge adapter counts as a slot to drive");
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0000_0000);
+        immediate_host_command(16'h00B1, 16'd0, "slot: no power");
+        if (osnotify_slot_power !== 1'b0)
+            $fatal(1, "a slot without power counts as a slot to drive");
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0101_8000);
+        immediate_host_command(16'h00B1, 16'd0, "slot: Play Cartridge");
+        if (osnotify_slot_power !== 1'b0 || osnotify_cart_play !== 1'b1)
+            $fatal(1, "Play Cartridge must not hand the slot to the rumble driver");
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0001_8000);
+        immediate_host_command(16'h00B1, 16'd0, "slot: file game, Game Pak in the slot");
+        if (osnotify_slot_power !== 1'b1 || osnotify_cart_play !== 1'b0)
+            $fatal(1, "file game with a Game Pak in the slot was not reported");
         immediate_host_command(16'h0011, 16'd0, "reset exit");
         if (reset_n !== 1'b1)
             $fatal(1, "reset-exit command did not set reset_n");
+
+        // Out of reset the slot report stands: a late notification changes nothing.
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0101_8000);
+        immediate_host_command(16'h00B1, 16'd0, "slot notification out of reset");
+        if (osnotify_slot_power !== 1'b1 || osnotify_cart_play !== 1'b0)
+            $fatal(1, "slot report changed while the game runs");
+
+        // The Dock is reported at any time.
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0000_0001);
+        immediate_host_command(16'h00B2, 16'd0, "docked");
+        if (osnotify_docked !== 1'b1)
+            $fatal(1, "docked state was not taken");
+        bridge_write_word(HOST_PARAM0_ADDR, 32'hFFFF_FFFE);
+        immediate_host_command(16'h00B2, 16'd0, "undocked");
+        if (osnotify_docked !== 1'b0)
+            $fatal(1, "undocked state was not taken");
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0000_0001);
+        immediate_host_command(16'h00B2, 16'd0, "docked again");
+        bridge_write_word(HOST_PARAM0_ADDR, 32'h0000_0000);
+        immediate_host_command(16'h00B0, 16'd0, "menu closed while docked");
+        if (osnotify_docked !== 1'b1 || osnotify_inmenu !== 1'b0)
+            $fatal(1, "the menu notification disturbed the docked state");
+        immediate_host_command(16'h00B2, 16'd0, "undocked");
 
         // Host dataslot commands remain intact.
         bridge_write_word(HOST_PARAM0_ADDR, 32'h0000_1234);

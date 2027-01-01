@@ -4,8 +4,26 @@ Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
 ## Unreleased
 
+Not yet tested on a Pocket, in simulation only: the link cable, the save
+backup of an EEPROM cartridge, the screen formats, the time display and
+rumble.
+
 ### Added
 
+- **Screen formats.** **Screen Format** (3:2, 4:3, Fill) stretches the picture
+  on the Pocket's screen, **Dock Format** (3:2, 16:9) on a TV. The Pocket's
+  scaler does the stretching; nothing is cut off. The idea comes from BitBird
+  GBA.
+- **Time Display** (Off, Clock, Session Time, Total Time): small digits in the
+  top left corner show the time of day, the time since the core was started,
+  or the play time of the game over all sessions. The total is kept in
+  `/Saves/gba/common/<game>.time` for games from a ROM file; with Play
+  Cartridge it counts from the start. The idea comes from BitBird GBA.
+- **Rumble for ROM files.** Drill Dozer and WarioWare: Twisted! shake a DS
+  Rumble Pak in the Pocket's cartridge slot, or the motor of a Game Pak that
+  sits there. The slot is not touched before a game switches its motor on.
+  The approach and its timing follow the GBA cores by mincer_ray and
+  Spiritualized.
 - **Link cable for two players.** The link port logic of K3V GBA is back:
   the multi-player mode for two consoles, which trades and two-player games
   use. While a link is up, fast forward, slow motion, rewind and CPU Turbo

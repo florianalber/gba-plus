@@ -21,6 +21,7 @@ module tb_video_adapter_dim;
       .pixel_addr(addr), .pixel_data(data), .pixel_we(we), .lock_enable(1'b0),
       .ind_state(ind), .load_on(load), .load_save(1'b0), .load_err(2'd0), .load_progress(8'd128),
       .load_title("POKEMON RUBY"), .brightness(g ? level : 3'd0),
+      .time_len(3'd0), .time_txt(24'd0), .scaler_slot(3'd0),
       .video_rgb(rgb[g]), .video_de(ctl[g][0]), .video_vs(ctl[g][1]), .video_hs(ctl[g][2]),
       .video_skip(ctl[g][3]));
   end endgenerate

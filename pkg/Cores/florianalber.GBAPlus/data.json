@@ -60,6 +60,16 @@
         "address": "0x60000000",
         "size_maximum": "0x20000",
         "deferload": true
+      },
+      {
+        "name": "Play Time",
+        "id": 13,
+        "required": false,
+        "parameters": "0x104",
+        "extensions": ["time"],
+        "nonvolatile": true,
+        "address": "0x70000000",
+        "size_maximum": "0x10"
       }
     ]
   }

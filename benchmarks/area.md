@@ -734,6 +734,41 @@ among their 70 tightest.
 the whole address, was removed as constant before and is live now. Whether
 that is the cause was not measured.
 
+### Screen formats, time display, rumble
+
+Three features added together on top of the four above (main e200136).
+Synthesis:
+
+| | before | after |
+|---|---|---|
+| all, LUTs | 24,071 | 24,569 |
+| all, registers | 18,990 | 19,300 |
+| estimate, ALMs | 16,181 | 16,417 |
+
+By module, LUTs / registers:
+
+| Module | before | after | for |
+|---|---|---|---|
+| `play_clock` | none | 303 / 180 | time display: a second from 74.25 MHz, the time of day, session and total time in decimal digits, the 16 byte record of the total with its check, the choice of the text |
+| `screen_overlay` | 548 / 146 | 594 / 178 | time display: up to six small characters and the darker box behind them |
+| `rumble_pak` | none | 73 / 39 | rumble: the 2.54 ms of the Rumble Pak and the two writes to the slot |
+| `gba_gpioRTCSolarGyro` | 791 / 383 | 795 / 384 | rumble: the motor line on GPIO 3 |
+| `core_bridge_cmd` | 248 / 331 | 253 / 334 | the Dock notice (0x00B2) and "the slot has power" from 0x00B1 |
+| `video_adapter` without the overlay | 239 / 171 | 242 / 171 | screen formats: the slot command in the blanking |
+| `core_top` alone | 704 / 616 | 811 / 625 | three settings, the choice of the scaler slot, the slot pins shared with the rumble driver, a third size word for the Pocket, one more source on the bridge's read bus |
+
+The screen formats are nearly free: the Pocket's scaler does the work, the
+core only names one of four entries of `video.json`. The time display is the
+large part, 349 LUTs and 212 registers in its two modules. The figures for
+`screen_overlay` and `video_adapter` "before" are those of v0.5.0; the two
+files did not change in between.
+
+Removed registers: of the new parts only bits that cannot change
+(`scaler_slot[2]`, four slots need two bits; the address and data bits
+`rumble_pak` never sets) and merged ones (`bridge_rd_data[7,15,29,31]` and `[28,30]` of
+`play_clock`, equal to each other in all four words; `gba_running` in `core_top` is
+the same signal as `gbaon` in `gba_top`).
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register

@@ -37,7 +37,8 @@ entity gba_gpioRTCSolarGyro is
       -- Sensors of the Game Pak, as in the MiSTer core. They are only asked
       -- when the game comes from a file; a Game Pak in the slot answers itself.
       AnalogX              : in     signed(7 downto 0) := (others => '0');       -- gyro (WarioWare Twisted): turn rate
-      solar_in             : in     std_logic_vector(2 downto 0) := "000"        -- solar sensor (Boktai): 0 = dark .. 7 = full sun
+      solar_in             : in     std_logic_vector(2 downto 0) := "000";       -- solar sensor (Boktai): 0 = dark .. 7 = full sun
+      rumble               : out    std_logic                                    -- motor line (Drill Dozer, WarioWare Twisted): GPIO 3 as an output
    );
 end entity;
 
@@ -68,6 +69,11 @@ architecture arch of gba_gpioRTCSolarGyro is
    -- The solar sensor answers once the game has clocked it solarsensor times;
    -- more light answers sooner. The gyro shifts out a 16 bit reading.
    signal solarsensor : unsigned(7 downto 0) := x"FA";
+
+   -- The motor of a rumble Game Pak hangs on GPIO 3. It is not part of a
+   -- save state: a loaded state starts with the motor off, and the game
+   -- switches it on again with its next write.
+   signal rumble_on   : std_logic := '0';
    signal gyrosensor  : unsigned(15 downto 0) := x"0D80";
 
    constant GYRO_MIN    : integer := 16#0BC1#;
@@ -192,6 +198,7 @@ architecture arch of gba_gpioRTCSolarGyro is
 begin 
 
    GPIO_readable <= enable;
+   rumble        <= rumble_on;
 
    iSAVESTATE_GPIO     : entity work.eProcReg_gba generic map (REG_SAVESTATE_GPIO)     port map (clk100, savestate_bus, SAVESTATE_GPIO_BACK,     SAVESTATE_GPIO);
    iSAVESTATE_GPIOBITS : entity work.eProcReg_gba generic map (REG_SAVESTATE_GPIOBITS) port map (clk100, savestate_bus, SAVESTATE_GPIOBITS_BACK, SAVESTATE_GPIOBITS);
@@ -312,6 +319,8 @@ begin
 
             bits      <= (others => '0');
 
+            rumble_on <= '0';
+
             saveRTC   <= '0';
             saveRTC_timeonly <= '0';
             saveCTL   <= '0';
@@ -367,8 +376,16 @@ begin
                      
                   when "01" => -- 0x80000c6
                      selected <= GPIO_Dout;
+                     if (GPIO_Dout(3) = '0') then
+                        rumble_on <= '0';
+                     end if;
                
                   when "00" => -- 0x80000c4
+
+                     -- motor: GPIO 3, whatever else the Game Pak has on the port
+                     if (selected(3) = '1') then
+                        rumble_on <= GPIO_Dout(3);
+                     end if;
 
                      -- solar sensor: bit 1 clears the counter, bit 0 counts
                      if (selected = x"7") then
