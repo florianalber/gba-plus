@@ -769,6 +769,34 @@ Removed registers: of the new parts only bits that cannot change
 `play_clock`, equal to each other in all four words; `gba_running` in `core_top` is
 the same signal as `gbaon` in `gba_top`).
 
+The sweep:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,889 | +0.044 | +0.117 | 0.054 | met |
+| 2 | 16,865 | +0.085 | +0.097 | 0.093 | met |
+| 3 | 16,874 | +0.087 | +0.076 | 0.094 | met |
+| 4 | 16,862 | −0.173 | +0.118 | 0.648 | missed |
+| 10 | 16,866 | −0.029 | +0.089 | 0.599 | missed |
+| 12 | 16,772 | +0.147 | +0.101 | 0.629 | met |
+
+The average rises from 16,817 to 16,855 ALMs, 38 more, where the synthesis
+estimated 236: the fitter packs the fuller chip more densely. The build stays
+on **seed 12**: 16,809 to **16,772 ALMs**, setup +0.246 to +0.147 ns, hold
++0.098 to +0.101 ns, 250 M10K as before. That leaves 1,428 ALMs to the limit
+of 18,200.
+
+Four of six seeds meet timing, where all six did before. Seeds 4 and 10 miss
+it at the same two outputs and nowhere else: `cram0_lb_n` (−0.173 and −0.029
+ns) and `cram0_oe_n` (−0.155 and −0.007 ns), from their registers in
+`psram_cram0` to the pins. These are the tightest paths of seed 12 as well
+(+0.147 and +0.196 ns) and were before this change (+0.246 at `cram0_oe_n`);
+in seeds 1, 2 and 3 the same outputs have +0.775 to +1.066 ns. Nothing in
+this change touches that memory. How far the fitter puts these two registers
+from their pins decides whether a seed passes; they have no assignment that
+keeps them at the pin. Inside the core the tightest path of seed 12 has
++0.513 ns.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register
