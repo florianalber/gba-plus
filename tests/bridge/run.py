@@ -54,6 +54,7 @@ def main() -> int:
                 REPO_ROOT / "src" / "fpga" / "apf" / "common.v",
                 TEST_DIR / "mf_datatable_model.sv",
                 REPO_ROOT / "src" / "fpga" / "core" / "core_bridge_cmd.v",
+                REPO_ROOT / "src" / "fpga" / "core" / "cart_backup.sv",
                 TEST_DIR / "tb_core_bridge_cmd.sv",
             ],
         ),

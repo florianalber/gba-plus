@@ -308,7 +308,12 @@ module tb_failed_save_shutdown;
       .datatable_addr(datatable_addr),
       .datatable_wren(datatable_wren),
       .datatable_data(datatable_data),
-      .datatable_q(datatable_q)
+      .datatable_q(datatable_q),
+      .target_openfile(1'b0),
+      .target_write(1'b0),
+      .target_length(32'd0),
+      .target_done(),
+      .target_err()
   );
 
   reg [31:0] exported_words [0:SAVE_DWORDS-1];

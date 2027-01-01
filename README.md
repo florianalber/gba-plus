@@ -14,11 +14,15 @@ a fork of [K3V GBA](https://github.com/K3v-68/k3v-gba) that adds:
   step, for playing in the dark.
 - **Macros**: Select + X plays a button sequence you wrote yourself, for
   example a soft reset up to a shiny encounter.
-- **Your GBA cartridges**, played from the Pocket's slot.
+- **Your GBA cartridges**, played from the Pocket's slot, with a copy of the
+  cartridge's save on the SD card before the game starts.
+- **Link cable** for two players, for trades and two-player games.
+- **CPU Turbo** against slowdown, and the **sensor games** (Boktai, WarioWare:
+  Twisted!, Yoshi Topsy-Turvy) playable from a ROM file.
 - **Safer saves and memory timing**: protection against corrupted saves when
   you quit a game, and SDRAM timing that follows the datasheet.
 
-The price for this is the **link port, which is removed**. See
+Some things K3V GBA has are gone or smaller here. See
 [What was removed](#what-was-removed) before you install.
 
 GBA Plus is not a ground-up GBA implementation. The CPU, GPU, audio, DMA and
@@ -46,14 +50,18 @@ Compared with K3V GBA v0.1.5:
 | Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory behind a loading screen with the game's title, saves and cartridge hardware are used live. |
 | Macros | Select + X plays a button sequence from `macro.bin`, for example a soft reset up to a shiny encounter. Written as text on the converter page `tools/macro/index.html`. |
 | Automatic RTC detection | ROM hacks with a real-time clock are recognized by their first clock command, so there is no RTC override setting to forget. |
+| Cartridge save backup | Before a cartridge game starts, the save on the cartridge is copied to a file on the SD card ("SAVE > SD" on the loading screen). |
+| CPU Turbo | The CPU runs as fast as the core lets it, while picture, sound and timers keep their speed. Takes slowdown out of games that lag on a real GBA. |
+| Sensors on buttons | For ROM files: the light on Boktai's solar sensor is a setting, L and R turn or tilt the console in WarioWare: Twisted! and Yoshi Topsy-Turvy, the D-pad tilts it in Koro Koro Puzzle. |
 
 ## What was removed
 
-- **Link cable.** The link port logic is gone to make room for rewind; the
-  FPGA is nearly full. The core always reports that no cable is attached. No
-  link cable, no GameCube link, no wireless adapter, no Single-Pak download
-  play. If you trade Pokémon or play multiplayer, stay on K3V GBA or another
-  GBA core.
+- **Link cable beyond two players.** The link port is K3V GBA's: the
+  multi-player mode for two consoles, which trades and two-player games use.
+  No third and fourth player, no GameCube link, no wireless adapter, no
+  Single-Pak download play. While a link is up, and for about a second after,
+  fast forward, slow motion, rewind and CPU Turbo are off: each of them would
+  break the timing of the transfer.
 - **Fast-forward audio.** Fast forward is always silent. Normal-pitch audio at
   2x was tried and audibly pumped on the device, so it was taken out again.
 
@@ -81,7 +89,9 @@ folders. It needs Pocket firmware 1.2 or newer; the display modes need 2.0.
 | --- | --- |
 | Fast Forward Mode | Hold, Toggle |
 | Fast Forward Speed | 2x, 3x, 0.5x (Slow Motion) |
+| CPU Turbo | Off, On |
 | Picture Brightness | 100%, 50%, 25%, 10%, 5% |
+| Solar Sensor | 55%, and 0%, 15%, 30%, 42%, 70%, 85%, 100% |
 | Protect Cartridge Save | Off, On |
 
 Notes:
@@ -92,6 +102,17 @@ Notes:
   step. It scales the colors, so black stays as bright as the backlight makes
   it, dark scenes lose contrast and the battery lasts no longer.
 - Slow motion is silent, like fast forward.
+- CPU Turbo does not make a game faster than it should be: games wait for the
+  picture, and the picture keeps its speed. A game that times something by
+  counting in a loop instead can run too fast with it. It is off while a
+  cartridge writes its save and while a link is up.
+- Solar Sensor is the light that Boktai sees (the three Boktai games, from a
+  ROM file). With a cartridge the game reads the cartridge's own sensor.
+- In WarioWare: Twisted! L and R turn the console, in Yoshi Topsy-Turvy they
+  tilt it, and in Koro Koro Puzzle Happy Panechu! the D-pad tilts it as well.
+  Holding the button goes to the full angle in a quarter of a second, letting
+  go comes back faster. There is no setting for this; it applies to these games
+  when they run from a ROM file.
 - Rewind keeps its history in memory only. It is gone after you quit the game.
 - There is no color correction in the core any more (it made room for
   macros). The Pocket's "Original GBA LCD" display modes correct the colors.
@@ -113,6 +134,23 @@ common save folder. RTC games keep their clock state in a separate
 `<game>.rtc` file next to the save; other cores ignore that file, so the clock
 state does not move between cores.
 
+With **Play Cartridge** the save stays on the cartridge. Before the game
+starts, the core copies it to the SD card as
+`/Saves/gba/common/c_<game code><4 characters>_<0-7>.sav`, for example
+`c_BPEE1A2B_3.sav`. The digit comes from the clock and changes every 18 hours,
+so eight files rotate and a save that went bad does not replace all the good
+copies at once. A second file, `..._L<0-7>.sav`, has a digit that changes every
+24 days, so a copy from months ago is still there when a battery has died
+unnoticed. The files are plain saves (512 bytes, 8, 64 or 128 KiB) that
+emulators and other cores read. An empty save chip is not copied. If the
+copy fails, the loading screen turns red for a moment and the game starts
+anyway; nothing on the cartridge is changed by the copy. If the folder
+`/Saves/gba/common/` does not exist, `/Saves/gba/florianalber.GBAPlus/` is
+used; the Pocket does not create either of them for this. With **Protect
+Cartridge Save** on, the core sends nothing to the save chip, so only SRAM
+and 64K Flash saves are copied; a 128K Flash and an EEPROM can only be read
+with commands.
+
 Saves from K3V GBA v0.1.2 with an appended 16-byte footer migrate
 automatically on the next clean exit. The bundled
 [`rtc-save-tool.html`](pages/rtc-save-tool.html) can inspect or remove such a
@@ -121,14 +159,19 @@ versions.
 
 ## Known limitations
 
-- No link cable (see above), and fast forward and slow motion are silent.
+- The link cable is for two players in multi-player mode only (see above).
+- Fast forward and slow motion are silent.
 - Fast-forward speed depends on how much each game uses slow cartridge memory;
   not every game reaches 3x.
 - 64 MiB GBA Video cartridges are not supported.
-- Solar, gyro, tilt and rumble cartridges are not supported.
+- Rumble is not supported.
 - Play Cartridge is tested on hardware with EEPROM-save cartridges only. SRAM
   and Flash saves are tested in simulation. Sleep and wake with a cartridge
-  are untested, and there is no copy of the cartridge save on the SD card.
+  are untested.
+- New and so far tested in simulation only: the link cable, CPU Turbo, the
+  sensors on buttons and the cartridge save backup. For the backup of an
+  EEPROM cartridge the core has to find out which of the two EEPROM sizes is
+  fitted; look at the first copy of such a cartridge before you rely on it.
 
 ## Reporting problems
 

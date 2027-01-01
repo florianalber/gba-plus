@@ -3,7 +3,9 @@
 would hand over, RAM is cleared, and nothing depends on the clocks before the start.
 Also check that a Memory knows its Game Pak while sound plays, and that a state
 which is loaded brings back all the CPU, DMA and timer registers and the memories
-(tb_state_roundtrip with the program in state_program, at 1x and at 3x fast forward)."""
+(tb_state_roundtrip with the program in state_program, at 1x and at 3x fast forward).
+tb_turbo runs the same program with CPU turbo: more rounds, the same timer and
+line times, and a state that holds one moment."""
 
 from __future__ import annotations
 
@@ -65,11 +67,13 @@ def main() -> int:
         ghdl("-i", *FLAGS, "--work=MEM", *map(str, memories), str(here / "sim_ram_byteenable.vhd"))
         ghdl("-i", *FLAGS, *map(str, core), str(stub),
              str(here / "tb_boot_skip.vhd"), str(here / "tb_boot_core.vhd"),
-             str(here / "tb_cart_state.vhd"), str(here / "tb_state_roundtrip.vhd"))
+             str(here / "tb_cart_state.vhd"), str(here / "tb_state_roundtrip.vhd"),
+             str(here / "tb_turbo.vhd"))
         shutil.copy(here / "state_program/rom.hex", work)
         # bench, stop time, generics
         runs = [("tb_boot_skip", "50ms"), ("tb_boot_core", "200ms"), ("tb_cart_state", "200ms"),
-                ("tb_state_roundtrip", "400ms"), ("tb_state_roundtrip", "400ms", "-gSPEED=3")]
+                ("tb_state_roundtrip", "400ms"), ("tb_state_roundtrip", "400ms", "-gSPEED=3"),
+                ("tb_turbo", "300ms")]
         for top in dict.fromkeys(run[0] for run in runs):
             try:
                 ghdl("-m", *FLAGS, top)

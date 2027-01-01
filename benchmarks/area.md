@@ -661,6 +661,79 @@ bank 0 when user mode is entered. It shows only in that register and for one
 clock: in user mode the CPU copies the CPSR into it in every clock, and
 nothing reads it in that clock.
 
+## What features cost
+
+### Link cable, cartridge save backup, CPU turbo, sensors
+
+Four features added together on top of the CPU with its registers in LUT RAM
+(commit d601552). Synthesis:
+
+| | before | after |
+|---|---|---|
+| all, LUTs | 22,587 | 24,071 |
+| all, registers | 18,184 | 18,990 |
+| estimate, ALMs | 15,255 | 16,181 |
+
+By module, LUTs / registers:
+
+| Module | before | after | for |
+|---|---|---|---|
+| `gba_serial` | 52 / 194 | 660 / 540 | link cable: K3V GBA's multi-player mode for two |
+| `cart_save_import` | none | 232 / 219 | backup: reads SRAM, Flash or EEPROM before the game starts |
+| `cart_backup` | none | 230 / 77 | backup: file names, open and write commands |
+| `core_bridge_cmd` | 191 / 321 | 248 / 331 | backup: the two commands to the Pocket |
+| `cart_bus` | 230 / 321 | 239 / 321 | backup: a second client |
+| `gba_gpioRTCSolarGyro` | 717 / 345 | 791 / 383 | solar sensor and gyro |
+| `gba_memorymux` | 1,703 / 982 | 1,747 / 998 | tilt sensor |
+| `core_top` alone | 546 / 551 | 704 / 616 | settings, the hold while a link is up, the sensors on buttons, the order and the watchdog of the backup |
+| `gba_top` alone | 1,374 / 150 | 1,447 / 151 | CPU turbo and the ports of the others |
+
+The link cable is the largest part: 608 LUTs and 346 registers. Of
+`cart_save_import`, 64 LUTs and 60 registers are the check for a RAM behind a
+ROM that names a Flash. CPU turbo is a handful of gates: the pacer gives the
+cycle to timers, picture and sound instead of the CPU. The other modules move
+by what one synthesis differs from the next (`gba_gpu` −32 LUTs with no
+change in it).
+
+No register of the new parts is removed as stuck; the report lists only
+merged ones (bits that always hold the same value), the unused bits of the
+file name (`bridge_rd_data[7,15,23,31]` of `cart_backup`, always 0 in ASCII
+and in the four file sizes) and what K3V's link module leaves unused in
+normal serial mode.
+
+The sweep:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 16,826 | +0.087 | +0.119 | 0.094 | met |
+| 2 | 16,859 | +0.085 | +0.067 | 0.093 | met |
+| 3 | 16,801 | +0.044 | +0.109 | 0.054 | met |
+| 4 | 16,868 | +0.162 | +0.062 | 0.643 | met |
+| 10 | 16,740 | +0.235 | +0.093 | 0.637 | met |
+| 12 | 16,809 | +0.246 | +0.098 | 0.608 | met |
+
+All six seeds meet timing. The average rises from 15,631 to 16,817 ALMs,
+1,186 more, where the synthesis estimated 926. The build stays on **seed 12**:
+15,566 to **16,809 ALMs**, setup +0.417 to +0.246 ns (the output
+`cram0_oe_n`), hold +0.113 to +0.098 ns. That leaves 1,391 ALMs to the limit
+of 18,200; the older target of 16,500 in `quartus-resource-budget.json` is
+passed by 309.
+
+In the fit of seed 12 (column "ALMs needed") `gba_serial` takes 436 ALMs, 64
+before, `cart_save_import` 137, `cart_backup` 124 and `core_bridge_cmd` 165,
+127 before.
+
+The tightest paths inside the core moved. In seed 12 they now start at the
+latched bus address of `gba_memorymux` (`adr_save`) and end in the state of
+that module, with 0.397 ns, and in the data it writes to the registers, with
+0.572; on main none of the 70 tightest paths of this seed started there, they
+were in the CPU. Seed 3 has such paths too (0.351 ns, into the address decode
+of a GPU register), seed 1 has one with 0.919, seeds 2, 4 and 10 have none
+among their 70 tightest.
+`gba_memorymux.vhd` itself did not change; its tilt sensor, which compares
+the whole address, was removed as constant before and is live now. Whether
+that is the cause was not measured.
+
 ## Other cores
 
 - **MiSTer GBA and mincer_ray's GBA core 2.0.0** keep the same second register

@@ -34,7 +34,10 @@ entity gba_gpioRTCSolarGyro is
       RTC_inuse            : out    std_logic := '0';              -- the game sent a complete RTC command since the title was loaded
       RTC_initDone         : out    std_logic := '0';              -- offline catch-up committed; safe to release the GBA
    
-      dummy                : in     std_logic := '0'
+      -- Sensors of the Game Pak, as in the MiSTer core. They are only asked
+      -- when the game comes from a file; a Game Pak in the slot answers itself.
+      AnalogX              : in     signed(7 downto 0) := (others => '0');       -- gyro (WarioWare Twisted): turn rate
+      solar_in             : in     std_logic_vector(2 downto 0) := "000"        -- solar sensor (Boktai): 0 = dark .. 7 = full sun
    );
 end entity;
 
@@ -61,6 +64,15 @@ architecture arch of gba_gpioRTCSolarGyro is
    signal data : t_data := (others => (others => '0'));
    
    signal bitcheck : integer range 0 to 55 := 0;
+
+   -- The solar sensor answers once the game has clocked it solarsensor times;
+   -- more light answers sooner. The gyro shifts out a 16 bit reading.
+   signal solarsensor : unsigned(7 downto 0) := x"FA";
+   signal gyrosensor  : unsigned(15 downto 0) := x"0D80";
+
+   constant GYRO_MIN    : integer := 16#0BC1#;
+   constant GYRO_MIDDLE : integer := 16#0D80#;
+   constant GYRO_MAX    : integer := 16#0EFF#;
    
    -- RTC
    signal saveRTC          : std_logic := '0';
@@ -252,6 +264,28 @@ begin
             -- reserved bits always read as zero in this virtual RTC.
             CTLval <= data(0) and x"6A";
          end if;
+
+         -- sensor values, registered ahead of the read
+         case (solar_in) is
+            when "000" => solarsensor <= x"FA";
+            when "001" => solarsensor <= x"F0";
+            when "010" => solarsensor <= x"E9";
+            when "011" => solarsensor <= x"D5";
+            when "100" => solarsensor <= x"B4";
+            when "101" => solarsensor <= x"A7";
+            when "110" => solarsensor <= x"75";
+            when others => solarsensor <= x"44";
+         end case;
+
+         if (AnalogX < -110) then -- fastest turn
+            gyrosensor <= to_unsigned(GYRO_MIN, 16);
+         elsif (AnalogX > 110) then
+            gyrosensor <= to_unsigned(GYRO_MAX, 16);
+         elsif (AnalogX > 5 or AnalogX < -5) then
+            gyrosensor <= to_unsigned(GYRO_MIDDLE + (to_integer(AnalogX) / 2), 16);
+         else -- at rest
+            gyrosensor <= to_unsigned(GYRO_MIDDLE, 16);
+         end if;
          
          if (dataLen > 0) then
             bitcheck <= (8 * to_integer(dataLen)) - 1; 
@@ -267,7 +301,8 @@ begin
             -- externally visible GPIO configuration, but abort the serial
             -- transaction cleanly.  The wall clock itself is intentionally
             -- not reset or rewound by a gameplay save-state load.
-            clockslow <= (others => '0');
+            -- The sensor counter is complete in the state and comes back.
+            clockslow <= unsigned(SAVESTATE_GPIO(7 downto 0));
             command   <= (others => '0');
             dataLen   <= (others => '0');
             enable    <= SAVESTATE_GPIO(19);
@@ -304,6 +339,18 @@ begin
                         if (selected(2) = '1') then
                            GPIO_Din <= retval;
                         end if;
+
+                        -- gyro: one bit of the reading per clock
+                        if (selected = x"B") then
+                           GPIO_Din(2) <= gyrosensor(to_integer(clockslow(3 downto 0)));
+                        end if;
+
+                        -- solar sensor: high once the counter has passed the light level
+                        if (selected = x"7") then
+                           if (clockslow >= solarsensor) then
+                              GPIO_Din(3) <= '1';
+                           end if;
+                        end if;
                         
                      end if;
                
@@ -322,6 +369,25 @@ begin
                      selected <= GPIO_Dout;
                
                   when "00" => -- 0x80000c4
+
+                     -- solar sensor: bit 1 clears the counter, bit 0 counts
+                     if (selected = x"7") then
+                        if (GPIO_Dout(1) = '1') then
+                           clockslow <= (others => '0');
+                        elsif (GPIO_Dout(0) = '1') then
+                           clockslow <= clockslow + 1;  -- wraps after 8 bit
+                        end if;
+                     end if;
+
+                     -- gyro: bit 0 starts a reading, bit 1 clocks the next bit out
+                     if (selected = x"B") then
+                        if (GPIO_Dout(1) = '1') then
+                           clockslow <= clockslow - 1;
+                        end if;
+                        if (GPIO_Dout(0) = '1') then
+                           clockslow <= to_unsigned(15, 8);
+                        end if;
+                     end if;
                
                      -- RTC
                      --if (selected(2) = '1') then -- don't check for clock as Sennen Kazoku doesn't handle it "correct"

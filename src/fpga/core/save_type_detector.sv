@@ -28,6 +28,7 @@ module save_type_detector (
 
     // Detection results
     output reg         flash_1m,        // 1 = 128K Flash (detected "FLASH1M_V")
+    output reg         eeprom,          // 1 = EEPROM (detected "EEPROM_V"); only the Game Pak save backup uses it
 
     // Cart ID captured from ROM header at byte offset 0xAC-0xAF
     // Stored big-endian (MiSTer-compatible) for cart_quirks matching
@@ -56,6 +57,7 @@ module save_type_detector (
         if (reset) begin
             str           <= 64'd0;
             flash_1m      <= 1'b0;
+            eeprom        <= 1'b0;
             cart_id       <= 32'd0;
             cart_id_valid <= 1'b0;
         end else if (rom_wr) begin
@@ -64,6 +66,12 @@ module save_type_detector (
                 flash_1m <= 1'b1;
             if ({str[55:0], rom_data[7:0], rom_data[15:8]} == "FLASH1M_V")
                 flash_1m <= 1'b1;
+
+            // "EEPROM_V" is 8 bytes: 7 or 6 from the register, the rest new
+            if ({str[55:0], rom_data[7:0]} == "EEPROM_V")
+                eeprom <= 1'b1;
+            if ({str[47:0], rom_data[7:0], rom_data[15:8]} == "EEPROM_V")
+                eeprom <= 1'b1;
 
             // Shift in new bytes
             str <= {str[47:0], rom_data[7:0], rom_data[15:8]};
