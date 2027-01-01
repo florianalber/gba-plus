@@ -544,7 +544,7 @@ A memory has one port to read and one to write, which decides the rest:
   front of the memories. The first fit did that: the address was decoded and
   went straight to the read address, so a path led from it through a memory
   into `regs` and into the word that a block transfer stores, and all six
-  seeds of the sweep missed setup by 1.0 to 1.8 ns (the table below). Now the
+  seeds of the sweep missed setup by 1.0 to 1.8 ns (the first sweep below). Now the
   CPU takes memory and word into registers when the address has stood for two
   clocks, and only these registers go to the memories. A read therefore takes
   longer: `gba_savestates` sets the address with a read strobe, the CPU takes
@@ -566,9 +566,11 @@ A memory has one port to read and one to write, which decides the rest:
   case). In the simulation `gba_cpu` reports such a read with a note.
 - What the registers could do and the memories cannot, three cases that a
   program does not reach as intended; they are listed above the memories in
-  `gba_cpu.vhd` and the simulation reports them: a switch from FIQ to FIQ, and
-  a mode switch in the very clock in which a block transfer reads or writes a
-  user register, which needs a reset in the middle of that transfer.
+  `gba_cpu.vhd` and the simulation reports them: a switch from FIQ to FIQ,
+  where the registers stored r8 to r12 in the bank of the other modes as well,
+  over theirs, and a mode switch in the very clock in which a block transfer
+  reads or writes a user register, which needs a reset in the middle of that
+  transfer.
 
 Synthesis, f220f83 against the change:
 
@@ -585,31 +587,79 @@ Synthesis, f220f83 against the change:
 All eight memories are in the RAM summary of `ap_core.map.rpt` as MLAB, and
 none of the new registers is under "Removed Registers".
 
+The first fit (the first commit of PR 48, e3a3d18), with the address of the
+savestate bus in front of the memories:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 15,644 | −1.233 | +0.099 | 0.088 | failed |
+| 2 | 15,653 | −1.583 | +0.119 | 0.086 | failed |
+| 3 | 15,622 | −1.236 | +0.119 | 0.088 | failed |
+| 4 | 15,625 | −1.225 | +0.013 | 0.639 | failed |
+| 10 | 15,626 | −1.037 | +0.012 | 0.616 | failed |
+| 12 | 15,604 | −1.809 | +0.060 | 0.608 | failed |
+
+Dozens of the worst paths of seed 12 ran from `internal_bus_out.Adr` of
+`gba_savestates` into `block_writevalue`, `ss_bank_q` and `regs` of the CPU,
+and next to so many failing paths the multiplier and the ALU of the CPU fell
+below zero as well.
+
+The fit with the address in registers:
+
+| Seed | ALMs | Setup | Hold | SDRAM read setup | Timing |
+|---|---|---|---|---|---|
+| 1 | 15,604 | +0.044 | +0.023 | 0.044 | met |
+| 2 | 15,649 | +0.086 | +0.105 | 0.086 | met |
+| 3 | 15,622 | +0.087 | +0.094 | 0.087 | met |
+| 4 | 15,638 | +0.333 | +0.049 | 0.645 | met |
+| 10 | 15,706 | +0.184 | +0.084 | 0.640 | met |
+| 12 | 15,566 | +0.417 | +0.113 | 0.646 | met |
+
+All six seeds meet timing. The average falls from 16,051 to 15,631 ALMs, 420
+fewer, where the synthesis estimated 494. The build stays on **seed 12**:
+16,039 to **15,566 ALMs**, setup +0.248 to +0.417 ns, hold +0.089 to
++0.113 ns. In the fit of seed 12 `gba_cpu` needs 3,953 ALMs (4,142 before) and
+`gba_top` alone 838 (1,167 before), and each memory 20.
+
+No path from the savestate bus is among the 70 tightest of any seed. The
+paths that are new there lead through a memory, most of them from the control
+of the CPU to `ss_bank_q`, the register that holds the word for the savestate
+bus: the tightest has 0.634 ns (seed 3). That register is only looked at while
+the CPU stands still, but it is timed like any other.
+
 The bench `tb_cpu_trace` read these words over the savestate bus while the CPU
 ran, which the memories do not allow. It now reads them as `gba_savestates`
 does: it waits for a jump, stops the steps, waits until the bus is quiet and
-reads the whole state, each word at the second clock edge after the address.
-The old CPU gave the old hashes with the old bench, and the new hashes in
-`run.py` were recorded with the old CPU and the new bench.
+reads the whole state. It sets each address with a read strobe and takes the
+word at the first clock edge at which `done` is high, and it gives every word
+six clocks, so that the old CPU, which answers at once, and the new one give
+the same file. The old CPU gave the old hashes with the old bench, and the new
+hashes in `run.py` were recorded with the old CPU and the new bench.
 
-The old and the new CPU gave the same file for 46 sequences of 100,000 clocks
-each (573,000 instruction fetches, 82,000 jumps, 1,618 reads of the whole
-state), and the CPU reported nothing. `run.py` keeps the hashes of six of
-them.
+The old and the new CPU gave the same file for 45 of 46 sequences of 100,000
+clocks each (474,000 instruction fetches, 65,000 jumps, 1,515 reads of the
+whole state), and the CPU reported nothing in them. The 46th reaches a switch
+from FIQ to FIQ, which the CPU reports. There the old CPU copied r8 to r12
+into the bank of the other modes as well and so overwrote theirs; the new one
+leaves them alone. The old CPU without that one store gives the same file as
+the new one for this sequence. `run.py` keeps the hashes of six of the other
+sequences.
 
 For the state of the whole core, `tests/boot/tb_state_roundtrip.vhd` with the
 generic `DUMP` writes the four states it takes to files. The files of the old
-and the new CPU are the same bit for bit, at 1x and at 3x.
+and the new CPU are the same bit for bit, at 1x and at 3x. This test reads and
+loads the states with `gba_savestates` itself.
 
-Thirty versions with one deliberate error each went through the bench: a wrong
+34 versions with one deliberate error each went through the bench: a wrong
 word for a mode, the old mode read or the new one written, r14 or the SPSR
 loaded over what an interrupt has just saved, a transfer that reads or loads
-the wrong bank, a wrong place in the table for the savestate, a write or a
-read of the savestate one clock off, and so on. 29 were noticed, 27 of them by
-the first sequence tried. The one that passes loads the SPSR of bank 0 when
-user mode is entered: in user mode the CPU copies the CPSR into that register
-in every clock, so the wrong word stands there for one clock, in which nothing
-reads it.
+the wrong bank, a wrong place in the table for the savestate, a write of the
+savestate one clock off, a read that answers `done` too early or takes its
+word too early, and so on. All were noticed, 20 of them by the first sequence
+tried and the rest by the fourth at the latest. One of them loads the SPSR of
+bank 0 when user mode is entered. It shows only in that register and for one
+clock: in user mode the CPU copies the CPSR into it in every clock, and
+nothing reads it in that clock.
 
 ## Other cores
 
