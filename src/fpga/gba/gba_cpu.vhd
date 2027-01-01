@@ -159,33 +159,142 @@ architecture arch of gba_cpu is
 
    signal PC               : unsigned(31 downto 0) := (others => '0');
 
-   signal regs_0_8  : unsigned(31 downto 0) := (others => '0');
-   signal regs_0_9  : unsigned(31 downto 0) := (others => '0');
-   signal regs_0_10 : unsigned(31 downto 0) := (others => '0');
-   signal regs_0_11 : unsigned(31 downto 0) := (others => '0');
-   signal regs_0_12 : unsigned(31 downto 0) := (others => '0');
-   signal regs_0_13 : unsigned(31 downto 0) := (others => '0');
-   signal regs_0_14 : unsigned(31 downto 0) := (others => '0');
-   signal regs_1_8  : unsigned(31 downto 0) := (others => '0');
-   signal regs_1_9  : unsigned(31 downto 0) := (others => '0');
-   signal regs_1_10 : unsigned(31 downto 0) := (others => '0');
-   signal regs_1_11 : unsigned(31 downto 0) := (others => '0');
-   signal regs_1_12 : unsigned(31 downto 0) := (others => '0');
-   signal regs_1_13 : unsigned(31 downto 0) := (others => '0');
-   signal regs_1_14 : unsigned(31 downto 0) := (others => '0');
-   signal regs_1_17 : unsigned(31 downto 0) := (others => '0');
-   signal regs_2_13 : unsigned(31 downto 0) := (others => '0');
-   signal regs_2_14 : unsigned(31 downto 0) := (others => '0');
-   signal regs_2_17 : unsigned(31 downto 0) := (others => '0');
-   signal regs_3_13 : unsigned(31 downto 0) := (others => '0');
-   signal regs_3_14 : unsigned(31 downto 0) := (others => '0');
-   signal regs_3_17 : unsigned(31 downto 0) := (others => '0');
-   signal regs_4_13 : unsigned(31 downto 0) := (others => '0');
-   signal regs_4_14 : unsigned(31 downto 0) := (others => '0');
-   signal regs_4_17 : unsigned(31 downto 0) := (others => '0');
-   signal regs_5_13 : unsigned(31 downto 0) := (others => '0');
-   signal regs_5_14 : unsigned(31 downto 0) := (others => '0');
-   signal regs_5_17 : unsigned(31 downto 0) := (others => '0');
+       
+   -- Registers of the other modes. r13, r14 and the SPSR exist once for each
+   -- mode, r8 to r12 once for FIQ and once for all other modes. They are kept in
+   -- LUT RAM, one memory for each register number with the mode as the address:
+   -- a mode switch writes the registers of the mode it leaves and reads those of
+   -- the mode it enters in the same clock, each register in its own memory.
+   -- Word (bank): 0 user/system, 1 FIQ, 2 IRQ, 3 supervisor, 4 abort, 5 undefined.
+   -- The memories of r8 to r12 have the words 0 and 1 only. Word 0 of the SPSR
+   -- memory is written but never read: user and system have no SPSR.
+   --
+   -- A memory has one port to write and one to read. The registers that it
+   -- replaced could do more in one clock, and in these cases the memory differs.
+   -- None of them comes up while a program runs as intended:
+   -- - A switch from FIQ to FIQ (an exception return that was decoded in user
+   --   mode and is carried out in FIQ) stored r8 to r12 in both banks. Now it
+   --   stores them in the bank of FIQ only.
+   -- - After a reset in the middle of a block transfer the transfer goes on. If
+   --   an interrupt then switches the mode in the very clock in which the
+   --   transfer reads or writes a user register, only the switch takes place.
+   --
+   -- A memory takes a write at the clock edge and holds the new word some time
+   -- after it. Quartus does not check that time for a read of the same word in
+   -- the clock that follows (no_rw_check). No such read exists: the CPU needs
+   -- several clocks from one access to the next. The simulation reports each of
+   -- these cases with a note that begins with "gba_cpu:".
+   type t_bankmem2 is array(0 to 1) of unsigned(31 downto 0);
+   type t_bankmem8 is array(0 to 7) of unsigned(31 downto 0);
+   signal bank_r8   : t_bankmem2 := (others => (others => '0'));
+   signal bank_r9   : t_bankmem2 := (others => (others => '0'));
+   signal bank_r10  : t_bankmem2 := (others => (others => '0'));
+   signal bank_r11  : t_bankmem2 := (others => (others => '0'));
+   signal bank_r12  : t_bankmem2 := (others => (others => '0'));
+   signal bank_r13  : t_bankmem8 := (others => (others => '0'));
+   signal bank_r14  : t_bankmem8 := (others => (others => '0'));
+   signal bank_spsr : t_bankmem8 := (others => (others => '0'));
+   attribute ramstyle : string;
+   attribute ramstyle of bank_r8   : signal is "MLAB, no_rw_check";
+   attribute ramstyle of bank_r9   : signal is "MLAB, no_rw_check";
+   attribute ramstyle of bank_r10  : signal is "MLAB, no_rw_check";
+   attribute ramstyle of bank_r11  : signal is "MLAB, no_rw_check";
+   attribute ramstyle of bank_r12  : signal is "MLAB, no_rw_check";
+   attribute ramstyle of bank_r13  : signal is "MLAB, no_rw_check";
+   attribute ramstyle of bank_r14  : signal is "MLAB, no_rw_check";
+   attribute ramstyle of bank_spsr : signal is "MLAB, no_rw_check";
+
+   function bank_of(user_system, fiq, irq, supervisor, abort, undefined : std_logic) return integer is
+      variable bank : unsigned(2 downto 0);
+   begin
+      bank := (abort or undefined) & (irq or supervisor) & (fiq or supervisor or undefined);
+      return to_integer(bank);
+   end function;
+
+   signal bank_new        : integer range 0 to 7;
+   signal bank_old        : integer range 0 to 7;
+   signal bank_new_valid  : std_logic;
+   signal bank_old_valid  : std_logic;
+
+   signal bank_read_user  : std_logic;
+   signal bank_raddr_lo   : integer range 0 to 1;
+   signal bank_raddr_hi   : integer range 0 to 7;
+   signal bank_r8_rd      : unsigned(31 downto 0);
+   signal bank_r9_rd      : unsigned(31 downto 0);
+   signal bank_r10_rd     : unsigned(31 downto 0);
+   signal bank_r11_rd     : unsigned(31 downto 0);
+   signal bank_r12_rd     : unsigned(31 downto 0);
+   signal bank_r13_rd     : unsigned(31 downto 0);
+   signal bank_r14_rd     : unsigned(31 downto 0);
+   signal bank_spsr_rd    : unsigned(31 downto 0);
+
+   signal bank_run        : std_logic;
+   signal bank_switch_lo  : std_logic;
+   signal bank_switch_hi  : std_logic;
+   signal bank_we         : std_logic_vector(0 to 7);
+   signal bank_waddr_lo   : integer range 0 to 1;
+   signal bank_waddr_hi   : integer range 0 to 7;
+   signal bank_wcommon    : unsigned(31 downto 0);
+   signal bank_r8_wd      : unsigned(31 downto 0);
+   signal bank_r9_wd      : unsigned(31 downto 0);
+   signal bank_r10_wd     : unsigned(31 downto 0);
+   signal bank_r11_wd     : unsigned(31 downto 0);
+   signal bank_r12_wd     : unsigned(31 downto 0);
+   signal bank_r13_wd     : unsigned(31 downto 0);
+   signal bank_r14_wd     : unsigned(31 downto 0);
+   signal bank_spsr_wd    : unsigned(31 downto 0);
+
+   -- where each savestate word of these registers is: memory (0 to 4: r8 to
+   -- r12, 5: r13, 6: r14, 7: SPSR) and word in it
+   type t_bankword is record
+      adr  : integer;
+      sel  : integer range 0 to 7;
+      bank : integer range 0 to 7;
+   end record;
+   type t_bankwords is array(0 to 26) of t_bankword;
+   constant BANKWORDS : t_bankwords :=
+   (
+      (REG_SAVESTATE_REGS_0_8.Adr, 0, 0),
+      (REG_SAVESTATE_REGS_0_9.Adr, 1, 0),
+      (REG_SAVESTATE_REGS_0_10.Adr, 2, 0),
+      (REG_SAVESTATE_REGS_0_11.Adr, 3, 0),
+      (REG_SAVESTATE_REGS_0_12.Adr, 4, 0),
+      (REG_SAVESTATE_REGS_0_13.Adr, 5, 0),
+      (REG_SAVESTATE_REGS_0_14.Adr, 6, 0),
+      (REG_SAVESTATE_REGS_1_8.Adr, 0, 1),
+      (REG_SAVESTATE_REGS_1_9.Adr, 1, 1),
+      (REG_SAVESTATE_REGS_1_10.Adr, 2, 1),
+      (REG_SAVESTATE_REGS_1_11.Adr, 3, 1),
+      (REG_SAVESTATE_REGS_1_12.Adr, 4, 1),
+      (REG_SAVESTATE_REGS_1_13.Adr, 5, 1),
+      (REG_SAVESTATE_REGS_1_14.Adr, 6, 1),
+      (REG_SAVESTATE_REGS_1_17.Adr, 7, 1),
+      (REG_SAVESTATE_REGS_2_13.Adr, 5, 2),
+      (REG_SAVESTATE_REGS_2_14.Adr, 6, 2),
+      (REG_SAVESTATE_REGS_2_17.Adr, 7, 2),
+      (REG_SAVESTATE_REGS_3_13.Adr, 5, 3),
+      (REG_SAVESTATE_REGS_3_14.Adr, 6, 3),
+      (REG_SAVESTATE_REGS_3_17.Adr, 7, 3),
+      (REG_SAVESTATE_REGS_4_13.Adr, 5, 4),
+      (REG_SAVESTATE_REGS_4_14.Adr, 6, 4),
+      (REG_SAVESTATE_REGS_4_17.Adr, 7, 4),
+      (REG_SAVESTATE_REGS_5_13.Adr, 5, 5),
+      (REG_SAVESTATE_REGS_5_14.Adr, 6, 5),
+      (REG_SAVESTATE_REGS_5_17.Adr, 7, 5)
+   );
+
+   signal ss_bank_hit     : std_logic;
+   signal ss_bank_sel_now : integer range 0 to 7;
+   signal ss_bank_now     : integer range 0 to 7;
+   signal ss_bank_wr      : std_logic := '0';
+   signal ss_bank_take    : std_logic;
+   signal ss_bank_sel     : integer range 0 to 7 := 0;
+   signal ss_bank         : integer range 0 to 7 := 0;
+   signal ss_bank_rd      : unsigned(31 downto 0);
+   signal ss_bank_q       : unsigned(31 downto 0) := (others => '0');
+   signal ss_read_1       : std_logic := '0';
+   signal ss_read_2       : std_logic := '0';
+   signal ss_bank_ready   : std_logic := '0';
        
    -- ####################################
    -- internal calculation signals
@@ -591,33 +700,6 @@ architecture arch of gba_cpu is
    -- writes them over the savestate bus while it holds the reset (eProcRegLoad_gba)
    signal ss_load_PC   : std_logic;
    signal ss_load_regs : std_logic_vector(0 to 17);
-   signal ss_load_0_8  : std_logic;
-   signal ss_load_0_9  : std_logic;
-   signal ss_load_0_10 : std_logic;
-   signal ss_load_0_11 : std_logic;
-   signal ss_load_0_12 : std_logic;
-   signal ss_load_0_13 : std_logic;
-   signal ss_load_0_14 : std_logic;
-   signal ss_load_1_8  : std_logic;
-   signal ss_load_1_9  : std_logic;
-   signal ss_load_1_10 : std_logic;
-   signal ss_load_1_11 : std_logic;
-   signal ss_load_1_12 : std_logic;
-   signal ss_load_1_13 : std_logic;
-   signal ss_load_1_14 : std_logic;
-   signal ss_load_1_17 : std_logic;
-   signal ss_load_2_13 : std_logic;
-   signal ss_load_2_14 : std_logic;
-   signal ss_load_2_17 : std_logic;
-   signal ss_load_3_13 : std_logic;
-   signal ss_load_3_14 : std_logic;
-   signal ss_load_3_17 : std_logic;
-   signal ss_load_4_13 : std_logic;
-   signal ss_load_4_14 : std_logic;
-   signal ss_load_4_17 : std_logic;
-   signal ss_load_5_13 : std_logic;
-   signal ss_load_5_14 : std_logic;
-   signal ss_load_5_17 : std_logic;
 
    signal SAVESTATE_HALT            : std_logic;
    signal SAVESTATE_Flag_Zero       : std_logic;
@@ -678,36 +760,215 @@ begin
    begin
       iSAVESTATE_REGS : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS, i) port map (clk100, savestate_bus, std_logic_vector(regs(i)) , ss_load_regs(i));
    end generate;
-   iSAVESTATE_REGS_0_8   : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_8  ) port map (clk100, savestate_bus, std_logic_vector(regs_0_8  ) , ss_load_0_8  );
-   iSAVESTATE_REGS_0_9   : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_9  ) port map (clk100, savestate_bus, std_logic_vector(regs_0_9  ) , ss_load_0_9  );
-   iSAVESTATE_REGS_0_10  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_10 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_10 ) , ss_load_0_10 );
-   iSAVESTATE_REGS_0_11  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_11 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_11 ) , ss_load_0_11 );
-   iSAVESTATE_REGS_0_12  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_12 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_12 ) , ss_load_0_12 );
-   iSAVESTATE_REGS_0_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_13 ) , ss_load_0_13 );
-   iSAVESTATE_REGS_0_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_0_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_0_14 ) , ss_load_0_14 );
-   iSAVESTATE_REGS_1_8   : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_8  ) port map (clk100, savestate_bus, std_logic_vector(regs_1_8  ) , ss_load_1_8  );
-   iSAVESTATE_REGS_1_9   : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_9  ) port map (clk100, savestate_bus, std_logic_vector(regs_1_9  ) , ss_load_1_9  );
-   iSAVESTATE_REGS_1_10  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_10 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_10 ) , ss_load_1_10 );
-   iSAVESTATE_REGS_1_11  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_11 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_11 ) , ss_load_1_11 );
-   iSAVESTATE_REGS_1_12  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_12 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_12 ) , ss_load_1_12 );
-   iSAVESTATE_REGS_1_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_13 ) , ss_load_1_13 );
-   iSAVESTATE_REGS_1_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_14 ) , ss_load_1_14 );
-   iSAVESTATE_REGS_1_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_1_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_1_17 ) , ss_load_1_17 );
-   iSAVESTATE_REGS_2_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_2_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_2_13 ) , ss_load_2_13 );
-   iSAVESTATE_REGS_2_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_2_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_2_14 ) , ss_load_2_14 );
-   iSAVESTATE_REGS_2_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_2_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_2_17 ) , ss_load_2_17 );
-   iSAVESTATE_REGS_3_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_3_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_3_13 ) , ss_load_3_13 );
-   iSAVESTATE_REGS_3_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_3_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_3_14 ) , ss_load_3_14 );
-   iSAVESTATE_REGS_3_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_3_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_3_17 ) , ss_load_3_17 );
-   iSAVESTATE_REGS_4_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_4_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_4_13 ) , ss_load_4_13 );
-   iSAVESTATE_REGS_4_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_4_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_4_14 ) , ss_load_4_14 );
-   iSAVESTATE_REGS_4_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_4_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_4_17 ) , ss_load_4_17 );
-   iSAVESTATE_REGS_5_13  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_5_13 ) port map (clk100, savestate_bus, std_logic_vector(regs_5_13 ) , ss_load_5_13 );
-   iSAVESTATE_REGS_5_14  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_5_14 ) port map (clk100, savestate_bus, std_logic_vector(regs_5_14 ) , ss_load_5_14 );
-   iSAVESTATE_REGS_5_17  : entity work.eProcRegLoad_gba generic map (REG_SAVESTATE_REGS_5_17 ) port map (clk100, savestate_bus, std_logic_vector(regs_5_17 ) , ss_load_5_17 );
    
+   -- The savestate words of the registers of the other modes.
+   --
+   -- The address of the savestate bus comes from far away and needs two clocks
+   -- to get here (see core_constraints.sdc). It must not be in front of the
+   -- memories, where it would be in the way of the CPU's own reads. So memory
+   -- and word (ss_bank_sel, ss_bank) are taken into registers when the address
+   -- has stood for two clocks, and only these registers go to the memories.
+   --
+   -- A read: gba_savestates sets the address together with a strobe and waits
+   -- for "done". Memory and word are taken at the second clock edge after that,
+   -- the word that was read at the third (ss_bank_q), and from then on "done"
+   -- is high. The read gets the memories whenever the CPU does not read them
+   -- itself, and the CPU stands still during a save.
+   --
+   -- A write: gba_savestates keeps address and data from one clock before the
+   -- strobe until one clock after it. Strobe, memory and word are taken into
+   -- registers and the memory is written in the next clock, while the reset is
+   -- held (the same timing as eProcRegLoad_gba).
+   process (savestate_bus.Adr)
+   begin
+      ss_bank_hit     <= '0';
+      ss_bank_sel_now <= 0;
+      ss_bank_now     <= 0;
+      for i in BANKWORDS'range loop
+         if (savestate_bus.Adr = std_logic_vector(to_unsigned(BANKWORDS(i).adr, savestate_bus.Adr'length))) then
+            ss_bank_hit     <= '1';
+            ss_bank_sel_now <= BANKWORDS(i).sel;
+            ss_bank_now     <= BANKWORDS(i).bank;
+         end if;
+      end loop;
+   end process;
+
+   ss_bank_take <= '1' when (ss_read_1 = '1' or (savestate_bus.ena = '1' and savestate_bus.rnw = '0')) else '0';
+
+   process (clk100)
+   begin
+      if rising_edge(clk100) then
+         if (ss_bank_hit = '1' and savestate_bus.rnw = '0' and savestate_bus.ena = '1') then
+            ss_bank_wr <= '1';
+         else
+            ss_bank_wr <= '0';
+         end if;
+
+         if (savestate_bus.ena = '1' and savestate_bus.rnw = '1') then
+            ss_read_1 <= '1';
+         else
+            ss_read_1 <= '0';
+         end if;
+         ss_read_2 <= ss_read_1;
+
+         if (ss_bank_take = '1') then
+            ss_bank_sel <= ss_bank_sel_now;
+            ss_bank     <= ss_bank_now;
+         end if;
+
+         if (ss_read_2 = '1') then
+            ss_bank_q <= ss_bank_rd;
+         end if;
+
+         if (savestate_bus.ena = '1' and savestate_bus.rnw = '1') then
+            ss_bank_ready <= '0';
+         elsif (ss_read_2 = '1') then
+            ss_bank_ready <= '1';
+         end if;
+      end if;
+   end process;
+
+   with ss_bank_sel select ss_bank_rd <=
+      bank_r8_rd   when 0,
+      bank_r9_rd   when 1,
+      bank_r10_rd  when 2,
+      bank_r11_rd  when 3,
+      bank_r12_rd  when 4,
+      bank_r13_rd  when 5,
+      bank_r14_rd  when 6,
+      bank_spsr_rd when others;
+
+   savestate_bus.Dout <= std_logic_vector(ss_bank_q) when ss_bank_hit = '1' else (others => 'Z');
+   savestate_bus.done <= ss_bank_ready when ss_bank_hit = '1' else 'Z';
+
+   -- Reading: the mode switch reads the bank of the new mode. A block transfer
+   -- of user registers reads bank 0 while it picks the next register. Otherwise
+   -- the word that the savestate bus asked for last is read.
+   bank_new       <= bank_of(cpu_mode_user_system, cpu_mode_fiq, cpu_mode_irq, cpu_mode_supervisor, cpu_mode_abort, cpu_mode_undefined);
+   bank_old       <= bank_of(cpu_mode_old_user_system, cpu_mode_old_fiq, cpu_mode_old_irq, cpu_mode_old_supervisor, cpu_mode_old_abort, cpu_mode_old_undefined);
+   bank_new_valid <= cpu_mode_user_system or cpu_mode_fiq or cpu_mode_irq or cpu_mode_supervisor or cpu_mode_abort or cpu_mode_undefined;
+   bank_old_valid <= cpu_mode_old_user_system or cpu_mode_old_fiq or cpu_mode_old_irq or cpu_mode_old_supervisor or cpu_mode_old_abort or cpu_mode_old_undefined;
+
+   bank_read_user <= '1' when (busaddress_block = '1' and block_rw_stage = BLOCKCHECKNEXT) else '0';
+
+   bank_raddr_hi  <= bank_new when execute_switchregs = '1' else
+                     0        when bank_read_user = '1' else
+                     ss_bank;
+   bank_raddr_lo  <= 1 when (execute_switchregs = '1' and cpu_mode_fiq = '1') else
+                     0 when (execute_switchregs = '1' or bank_read_user = '1') else
+                     ss_bank mod 2;
+
+   bank_r8_rd   <= bank_r8  (bank_raddr_lo);
+   bank_r9_rd   <= bank_r9  (bank_raddr_lo);
+   bank_r10_rd  <= bank_r10 (bank_raddr_lo);
+   bank_r11_rd  <= bank_r11 (bank_raddr_lo);
+   bank_r12_rd  <= bank_r12 (bank_raddr_lo);
+   bank_r13_rd  <= bank_r13 (bank_raddr_hi);
+   bank_r14_rd  <= bank_r14 (bank_raddr_hi);
+   bank_spsr_rd <= bank_spsr(bank_raddr_hi);
+
+   -- Writing: a savestate load while the reset is held, the mode switch for the
+   -- mode that is left, a block transfer that loads a user register.
+   -- r8 to r12 go to bank 0 when FIQ is entered and to bank 1 when it is left.
+   bank_run       <= '1' when (reset = '0' and gb_on = '1') else '0';
+   bank_switch_lo <= '1' when (reset = '0' and execute_switchregs = '1' and (cpu_mode_fiq = '1' or cpu_mode_old_fiq = '1')) else '0';
+   bank_switch_hi <= '1' when (reset = '0' and execute_switchregs = '1' and bank_old_valid = '1') else '0';
+
+   bank_waddr_lo  <= ss_bank mod 2 when reset = '1' else
+                     1             when (bank_switch_lo = '1' and cpu_mode_old_fiq = '1') else
+                     0;
+   bank_waddr_hi  <= ss_bank       when reset = '1' else
+                     bank_old      when bank_switch_hi = '1' else
+                     0;
+
+   bank_wcommon   <= unsigned(savestate_bus.Din) when reset = '1' else calc_result;
+   bank_r8_wd     <= regs(8)  when bank_switch_lo = '1' else bank_wcommon;
+   bank_r9_wd     <= regs(9)  when bank_switch_lo = '1' else bank_wcommon;
+   bank_r10_wd    <= regs(10) when bank_switch_lo = '1' else bank_wcommon;
+   bank_r11_wd    <= regs(11) when bank_switch_lo = '1' else bank_wcommon;
+   bank_r12_wd    <= regs(12) when bank_switch_lo = '1' else bank_wcommon;
+   bank_r13_wd    <= regs(13) when bank_switch_hi = '1' else bank_wcommon;
+   bank_r14_wd    <= regs(14) when bank_switch_hi = '1' else bank_wcommon;
+   bank_spsr_wd   <= regs(17) when bank_switch_hi = '1' else bank_wcommon;
+
+   gbank_we : for i in 0 to 7 generate
+   begin
+      bank_we(i) <= '1' when (reset = '1' and ss_bank_wr = '1' and ss_bank_sel = i) or
+                             (bank_run = '1' and i <= 4 and bank_switch_lo = '1') or
+                             (bank_run = '1' and i >= 5 and bank_switch_hi = '1') or
+                             (bank_run = '1' and i <= 6 and execute_writeback_userreg = '1' and to_integer(unsigned(writeback_reg)) = 8 + i) else '0';
+   end generate;
+
+   process (clk100)
+   begin
+      if rising_edge(clk100) then
+         if (bank_we(0) = '1') then bank_r8  (bank_waddr_lo) <= bank_r8_wd;   end if;
+         if (bank_we(1) = '1') then bank_r9  (bank_waddr_lo) <= bank_r9_wd;   end if;
+         if (bank_we(2) = '1') then bank_r10 (bank_waddr_lo) <= bank_r10_wd;  end if;
+         if (bank_we(3) = '1') then bank_r11 (bank_waddr_lo) <= bank_r11_wd;  end if;
+         if (bank_we(4) = '1') then bank_r12 (bank_waddr_lo) <= bank_r12_wd;  end if;
+         if (bank_we(5) = '1') then bank_r13 (bank_waddr_hi) <= bank_r13_wd;  end if;
+         if (bank_we(6) = '1') then bank_r14 (bank_waddr_hi) <= bank_r14_wd;  end if;
+         if (bank_we(7) = '1') then bank_spsr(bank_waddr_hi) <= bank_spsr_wd; end if;
+      end if;
+   end process;
+
+-- synthesis translate_off
+   -- the cases in which the memories do less than the registers did
+   process (clk100)
+   begin
+      if rising_edge(clk100) then
+         if (bank_run = '1' and execute_switchregs = '1') then
+            if (cpu_mode_fiq = '1' and cpu_mode_old_fiq = '1') then
+               report "gba_cpu: mode switch from FIQ to FIQ, r8 to r12 are stored in the bank of FIQ only" severity note;
+            end if;
+            if (execute_writeback_userreg = '1') then
+               report "gba_cpu: mode switch while a block transfer loads a user register" severity note;
+            end if;
+            if (bank_read_user = '1' and execute_block_usermoderegs = '1') then
+               report "gba_cpu: mode switch while a block transfer reads a user register" severity note;
+            end if;
+         end if;
+         if (ss_read_2 = '1' and ss_bank_hit = '1' and (execute_switchregs = '1' or bank_read_user = '1')) then
+            report "gba_cpu: the savestate bus reads a register of another mode while the CPU reads the memories" severity note;
+         end if;
+      end if;
+   end process;
+
+   -- a word that the CPU takes from a memory in the clock after it was written
+   process (clk100)
+      variable written    : std_logic_vector(0 to 7) := (others => '0');
+      variable written_lo : integer range 0 to 1 := 0;
+      variable written_hi : integer range 0 to 7 := 0;
+      variable taken      : std_logic_vector(0 to 7);
+   begin
+      if rising_edge(clk100) then
+         taken := (others => '0');
+         if (execute_switchregs = '1') then
+            if (cpu_mode_old_fiq = '1' or cpu_mode_fiq = '1') then
+               taken(0 to 4) := (others => '1');
+            end if;
+            if (bank_new_valid = '1') then
+               taken(5 to 7) := (others => '1');
+            end if;
+         elsif (bank_read_user = '1' and execute_functions_detail = block_write and execute_block_usermoderegs = '1') then
+            taken(0 to 6) := (others => '1');
+         end if;
+         for i in 0 to 7 loop
+            if (bank_run = '1' and taken(i) = '1' and written(i) = '1' and
+                ((i <= 4 and bank_raddr_lo = written_lo) or (i >= 5 and bank_raddr_hi = written_hi))) then
+               report "gba_cpu: a register of another mode is read in the clock after it was written" severity note;
+            end if;
+         end loop;
+         written    := bank_we;
+         written_lo := bank_waddr_lo;
+         written_hi := bank_waddr_hi;
+      end if;
+   end process;
+-- synthesis translate_on
+
    iSAVESTATE_CPUMIXED  : entity work.eProcReg_gba generic map (REG_SAVESTATE_CPUMIXED)  port map (clk100, savestate_bus, SAVESTATE_mixed_out , SAVESTATE_mixed_in);
-   
+
    SAVESTATE_mixed_out(0) <= halt;           
    SAVESTATE_mixed_out(1) <= Flag_Zero;     
    SAVESTATE_mixed_out(2) <= Flag_Carry;     
@@ -762,34 +1023,6 @@ begin
             for i in 0 to 17 loop 
                if (ss_load_regs(i) = '1') then regs(i) <= unsigned(savestate_bus.Din); end if;
             end loop;
-            
-            if (ss_load_0_8   = '1') then regs_0_8   <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_0_9   = '1') then regs_0_9   <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_0_10  = '1') then regs_0_10  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_0_11  = '1') then regs_0_11  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_0_12  = '1') then regs_0_12  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_0_13  = '1') then regs_0_13  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_0_14  = '1') then regs_0_14  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_1_8   = '1') then regs_1_8   <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_1_9   = '1') then regs_1_9   <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_1_10  = '1') then regs_1_10  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_1_11  = '1') then regs_1_11  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_1_12  = '1') then regs_1_12  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_1_13  = '1') then regs_1_13  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_1_14  = '1') then regs_1_14  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_1_17  = '1') then regs_1_17  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_2_13  = '1') then regs_2_13  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_2_14  = '1') then regs_2_14  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_2_17  = '1') then regs_2_17  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_3_13  = '1') then regs_3_13  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_3_14  = '1') then regs_3_14  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_3_17  = '1') then regs_3_17  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_4_13  = '1') then regs_4_13  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_4_14  = '1') then regs_4_14  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_4_17  = '1') then regs_4_17  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_5_13  = '1') then regs_5_13  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_5_14  = '1') then regs_5_14  <= unsigned(savestate_bus.Din); end if;
-            if (ss_load_5_17  = '1') then regs_5_17  <= unsigned(savestate_bus.Din); end if;
             
             if (ss_load_PC = '1') then PC <= unsigned(savestate_bus.Din); end if;
 
@@ -1007,127 +1240,43 @@ begin
             if (execute_writeback_r17 = '1') then
                regs(17) <= msr_writebackvalue;
             end if;
-            if (execute_writeback_userreg = '1') then
-               case (to_integer(unsigned(writeback_reg))) is
-                  when 8  => regs_0_8  <= calc_result;
-                  when 9  => regs_0_9  <= calc_result;
-                  when 10 => regs_0_10 <= calc_result;
-                  when 11 => regs_0_11 <= calc_result;
-                  when 12 => regs_0_12 <= calc_result;
-                  when 13 => regs_0_13 <= calc_result;
-                  when 14 => regs_0_14 <= calc_result;
-                  when others => null; -- does happen in armwrestler test
-               end case;
-            end if;
-            
-            if (execute_saveState = '1' or cpu_mode_user_system = '1') then
+            -- execute_writeback_userreg writes r8 to r14 of bank 0 (see bank_we);
+            -- for the other registers nothing is written, which does happen in the armwrestler test
+
+if (execute_saveState = '1' or cpu_mode_user_system = '1') then
                regs(17) <= regs(16); -- User mode reads SPSR as CPSR
             end if;
 
             if (execute_switchregs = '1') then
 
-               -- Store current regs into mode regs
-               if (cpu_mode_fiq = '1') then
-                  regs_0_8  <= regs(8);
-                  regs_0_9  <= regs(9);
-                  regs_0_10 <= regs(10);
-                  regs_0_11 <= regs(11);
-                  regs_0_12 <= regs(12);
-               end if;
-               if (cpu_mode_old_fiq = '1') then
-                  regs_1_8  <= regs(8);
-                  regs_1_9  <= regs(9);
-                  regs_1_10 <= regs(10);
-                  regs_1_11 <= regs(11);
-                  regs_1_12 <= regs(12);
-                  regs_1_13 <= regs(13);
+               -- The memories store the registers of the mode that is left (see
+               -- bank_we) and give those of the new mode in this clock.
+               if (cpu_mode_old_fiq = '1' or cpu_mode_fiq = '1') then
+                  regs(8)  <= bank_r8_rd;
+                  regs(9)  <= bank_r9_rd;
+                  regs(10) <= bank_r10_rd;
+                  regs(11) <= bank_r11_rd;
+                  regs(12) <= bank_r12_rd;
                end if;
 
-               if (cpu_mode_old_user_system = '1') then
-                  regs_0_13 <= regs(13);
-                  regs_0_14 <= regs(14);
-               elsif (cpu_mode_old_fiq = '1') then
-                  regs_1_14 <= regs(14);
-                  regs_1_17 <= regs(17);
-               elsif (cpu_mode_old_irq = '1') then
-                  regs_2_13 <= regs(13);
-                  regs_2_14 <= regs(14);
-                  regs_2_17 <= regs(17);
-               elsif (cpu_mode_old_supervisor = '1') then
-                  regs_3_13 <= regs(13);
-                  regs_3_14 <= regs(14);
-                  regs_3_17 <= regs(17);
-               elsif (cpu_mode_old_abort = '1') then
-                  regs_4_13 <= regs(13);
-                  regs_4_14 <= regs(14);
-                  regs_4_17 <= regs(17);
-               elsif (cpu_mode_old_undefined = '1') then
-                  regs_5_13 <= regs(13);
-                  regs_5_14 <= regs(14);
-                  regs_5_17 <= regs(17);
-               else
-                  report "should never happen" severity failure;
+               if (bank_new_valid = '1') then
+                  regs(13) <= bank_r13_rd;
+                  -- an interrupt and a software interrupt have just put the return address into r14
+                  if (not ((cpu_mode_irq = '1' and execute_IRP = '1') or (cpu_mode_supervisor = '1' and execute_SWI = '1'))) then
+                     regs(14) <= bank_r14_rd;
+                  end if;
+                  -- user and system have no SPSR; an exception has just saved the CPSR in it
+                  if (cpu_mode_user_system = '0' and execute_saveState = '0') then
+                     regs(17) <= bank_spsr_rd;
+                  end if;
                end if;
 
-               -- Restore mode regs into current regs
-               if (cpu_mode_old_fiq = '1') then
-                  regs(8)  <= regs_0_8;
-                  regs(9)  <= regs_0_9;
-                  regs(10) <= regs_0_10;
-                  regs(11) <= regs_0_11;
-                  regs(12) <= regs_0_12;
-               end if;
-               if (cpu_mode_fiq = '1') then
-                  regs(8)  <= regs_1_8;
-                  regs(9)  <= regs_1_9;
-                  regs(10) <= regs_1_10;
-                  regs(11) <= regs_1_11;
-                  regs(12) <= regs_1_12;
-               end if;
-
-               if (cpu_mode_user_system = '1') then
-                  regs(13) <= regs_0_13;
-                  regs(14) <= regs_0_14;
-               elsif (cpu_mode_fiq = '1') then
-                  regs(13) <= regs_1_13;
-                  regs(14) <= regs_1_14;
-                  if (execute_saveState = '0') then
-                     regs(17) <= regs_1_17;
-                  end if;
-               elsif (cpu_mode_irq = '1') then
-                  regs(13) <= regs_2_13;
-                  if (execute_IRP = '0') then
-                     regs(14) <= regs_2_14;
-                  end if;
-                  if (execute_saveState = '0') then
-                     regs(17) <= regs_2_17;
-                  end if;
-               elsif (cpu_mode_supervisor = '1') then
-                  regs(13) <= regs_3_13;
-                  if (execute_SWI = '0') then
-                     regs(14) <= regs_3_14;
-                  end if;
-                  if (execute_saveState = '0') then
-                     regs(17) <= regs_3_17;
-                  end if;
-               elsif (cpu_mode_abort = '1') then
-                  regs(13) <= regs_4_13;
-                  regs(14) <= regs_4_14;
-                  if (execute_saveState = '0') then
-                     regs(17) <= regs_4_17;
-                  end if;
-               elsif (cpu_mode_undefined = '1') then
-                  regs(13) <= regs_5_13;
-                  regs(14) <= regs_5_14;
-                  if (execute_saveState = '0') then
-                     regs(17) <= regs_5_17;
-                  end if;
-               else
+               if (bank_old_valid = '0' or bank_new_valid = '0') then
                   report "should never happen" severity failure;
                end if;
 
             end if;
-            
+
             if (cpu_IRP = '1' and IRQ_disable = '0' and irq_delay = 0 and irq_calc = '0' and irq_triggerhold = '0') then
                irq_delay <= 4;
             end if;
@@ -2982,14 +3131,14 @@ begin
                         
                         if (execute_block_usermoderegs = '1' and cpu_mode /= CPUMODE_USER and cpu_mode /= CPUMODE_SYSTEM) then
                            case (block_regindex) is
-                              when 8  => block_writevalue <= regs_0_8;
-                              when 9  => block_writevalue <= regs_0_9;
-                              when 10 => block_writevalue <= regs_0_10;
-                              when 11 => block_writevalue <= regs_0_11;
-                              when 12 => block_writevalue <= regs_0_12;
-                              when 13 => block_writevalue <= regs_0_13;
-                              when 14 => block_writevalue <= regs_0_14;
-                              when others => block_writevalue <= (others => '0'); -- never happens in armwrestler or suite...
+                              when 8  => block_writevalue <= bank_r8_rd;  -- bank 0, see bank_read_user
+                              when 9  => block_writevalue <= bank_r9_rd;
+                              when 10 => block_writevalue <= bank_r10_rd;
+                              when 11 => block_writevalue <= bank_r11_rd;
+                              when 12 => block_writevalue <= bank_r12_rd;
+                              when 13 => block_writevalue <= bank_r13_rd;
+                              when 14 => block_writevalue <= bank_r14_rd;
+when others => block_writevalue <= (others => '0'); -- never happens in armwrestler or suite...
                            end case;
                         elsif (block_regindex = 15) then  -- pc is +6/12 for block writes
                            block_writevalue     <= block_pc_next;  
@@ -3541,15 +3690,15 @@ begin
                outsave_memory3       := x"00000000"; -- memory                        
                outsave_dmatranscount := x"00000000"; -- dma trans count      
                
-               outsave_R13usr   := regs_0_13;
-               outsave_R14usr   := regs_0_14;                                       
-               outsave_R13irq   := regs_2_13;
-               outsave_R14irq   := regs_2_14;                                      
-               outsave_R13svc   := regs_3_13;
-               outsave_R14svc   := regs_3_14;                                     
-               outsave_SPSR_irq := regs_2_17;
-               outsave_SPSR_svc := regs_3_17;
-            end if;
+               outsave_R13usr   := bank_r13(0);
+               outsave_R14usr   := bank_r14(0);
+               outsave_R13irq   := bank_r13(2);
+               outsave_R14irq   := bank_r14(2);
+               outsave_R13svc   := bank_r13(3);
+               outsave_R14svc   := bank_r14(3);
+               outsave_SPSR_irq := bank_spsr(2);
+               outsave_SPSR_svc := bank_spsr(3);
+end if;
             
             dma_new_cycles_1 := dma_new_cycles;
             

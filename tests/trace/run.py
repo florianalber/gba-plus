@@ -21,7 +21,7 @@ FLAGS = ["--std=08", "-frelaxed"]
 # For each bench: the sources under src/fpga/gba in compile order, the sha256
 # (first 16 digits) of the trace for the seeds 1, 2, 3, ..., and what else the
 # simulator needs for this bench.
-# All hashes were recorded with the modules of v0.5.0.
+# The hashes were recorded with the modules of v0.5.0, except where it says otherwise.
 BENCHES = {
     # wave memory in registers
     "tb_sound_ch3": (
@@ -42,14 +42,21 @@ BENCHES = {
         [],
     ),
     # an adder for each kind of sum in the ALU and for each step of a transfer
-    # address. The CPU of v0.5.0 formed four sums as integers, which stops the
-    # simulator above 16#7FFFFFFF#; the hashes were recorded after these four
-    # were written with signed numbers, which is the same hardware. The CPU
-    # reports instruction codes that it does not know, and the random program
-    # has some, so these reports must not stop the run.
+    # address; 27 registers for the registers of the other modes (now in small
+    # memories). The CPU of v0.5.0 formed four sums as integers, which stops the
+    # simulator above 16#7FFFFFFF#; the first hashes were recorded after these
+    # four were written with signed numbers, which is the same hardware.
+    # For the memories the bench had to change: it reads the registers of the
+    # other modes only while the CPU stands still, with the read strobe and the
+    # wait for "done" of gba_savestates. These hashes were recorded with that
+    # bench and the CPU as it was before the memories (commit f220f83), which
+    # gave the first hashes with the first bench. The CPU reports instruction
+    # codes that it does not know, and the random program has some, so these
+    # reports must not stop the run.
     "tb_cpu_trace": (
         ["proc_bus_gba.vhd", "reg_savestates.vhd", "gba_cpu.vhd"],
-        ("81d9a47b1075e1ec", "fb4701f2d826ba89", "eeda5ca5ea26124c", "b8ed35c84cfd0d34"),
+        ("1aac07f51f4d048f", "01c90befd6765ceb", "bd99cdae0d57b81b", "64b3112bcdaf681a",
+         "4096af1409a072c3", "ff84b52de910123a"),
         ["--assert-level=none"],
     ),
     # five sums for the address of a pixel in its tile
@@ -68,7 +75,8 @@ def trace_hash(ghdl: str, work: Path, bench: str, seed: int, more: list[str]) ->
         [ghdl, "-r", *FLAGS, bench, f"-gSEED={seed}", f"-gTRACE={trace.name}", "--ieee-asserts=disable", *more],
         cwd=work, capture_output=True, text=True)
     output = result.stdout + result.stderr
-    if result.returncode != 0 or "PASS" not in output:
+    # "gba_cpu:" begins the notes of the CPU about its memories (see README.md)
+    if result.returncode != 0 or "PASS" not in output or "gba_cpu:" in output:
         return "", output
     return hashlib.sha256(trace.read_bytes()).hexdigest()[:16], output
 

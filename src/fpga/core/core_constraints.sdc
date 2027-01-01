@@ -280,3 +280,18 @@ set_multicycle_path -setup 2 \
   -from [get_registers {*igba_savestates|internal_bus_out.Din*}]
 set_multicycle_path -hold 1 \
   -from [get_registers {*igba_savestates|internal_bus_out.Din*}]
+
+# The CPU's registers of the other modes are in LUT RAM (gba_cpu.vhd). Which
+# memory and which word an address means is taken into registers (ss_bank_sel,
+# ss_bank) only when the address has stood for two clocks: with a write strobe,
+# which comes one clock after the address, and one clock after a read strobe,
+# which comes together with the address. The write strobe for the memories
+# (ss_bank_wr) is taken with the write strobe of the bus as well. Only these
+# registers go on to the memories, so no path from the address ends in the
+# CPU's own registers.
+set_multicycle_path -setup 2 \
+  -from [get_registers {*igba_savestates|internal_bus_out.Adr*}] \
+  -to   [get_registers {*igba_cpu|ss_bank[*] *igba_cpu|ss_bank_sel[*] *igba_cpu|ss_bank_wr}]
+set_multicycle_path -hold 1 \
+  -from [get_registers {*igba_savestates|internal_bus_out.Adr*}] \
+  -to   [get_registers {*igba_cpu|ss_bank[*] *igba_cpu|ss_bank_sel[*] *igba_cpu|ss_bank_wr}]
