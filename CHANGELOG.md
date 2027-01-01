@@ -2,7 +2,7 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
-## Unreleased
+## v0.6.0
 
 Not yet tested on a Pocket, in simulation only: the link cable, the save
 backup of an EEPROM cartridge, the screen formats, the time display and
@@ -41,6 +41,13 @@ rumble.
 - **Sensor games from a ROM file.** **Solar Sensor** sets the light for the
   Boktai games. L and R turn the console in WarioWare: Twisted! and tilt it in
   Yoshi Topsy-Turvy; the D-pad tilts it in Koro Koro Puzzle Happy Panechu!.
+
+### Changed
+
+- **More room in the FPGA.** The logic of the core was rebuilt to take less
+  space. v0.5.0 needed 18,139 of the 18,480 ALMs of the Pocket's FPGA; this
+  version needs 16,859 with everything above added. `benchmarks/area.md` has
+  the measurements of each step.
 
 ### Fixed
 
