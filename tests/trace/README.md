@@ -51,3 +51,7 @@ not check, and a read over the savestate bus while the CPU reads the memories it
 
 A change that is meant to alter the behaviour needs new hashes. Record them only after the
 change has been checked by other means, and say so in the commit.
+
+The hashes of the CPU were recorded anew in this way once: for two corrections to block
+transfers, which `tests/cpu` checks with a program that knows the right result. The CPU from
+before the memories with the same two corrections gives the same hashes.

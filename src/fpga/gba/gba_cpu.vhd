@@ -578,6 +578,7 @@ architecture arch of gba_cpu is
    signal busaddress_sum    : unsigned(31 downto 0);
    signal regs_third_index  : integer range 0 to 15;
    signal regs_third        : unsigned(31 downto 0);
+   signal block_userbank    : std_logic;
    signal alu_subtract      : std_logic;
    signal alu_carry_in      : unsigned(32 downto 0);
    signal alu_addend        : unsigned(31 downto 0);
@@ -850,6 +851,14 @@ begin
    bank_old_valid <= cpu_mode_old_user_system or cpu_mode_old_fiq or cpu_mode_old_irq or cpu_mode_old_supervisor or cpu_mode_old_abort or cpu_mode_old_undefined;
 
    bank_read_user <= '1' when (busaddress_block = '1' and block_rw_stage = BLOCKCHECKNEXT) else '0';
+
+   -- A block transfer with the S bit that does not load r15 moves the registers
+   -- of user mode. Outside user and system mode, r13 and r14 of user mode are in
+   -- bank 0, and in FIQ mode r8 to r12 as well. Every other register of the list
+   -- is one that the mode shares with user mode and goes the way of any transfer.
+   block_userbank <= '1' when (execute_block_usermoderegs = '1' and cpu_mode_user_system = '0' and
+                               (block_regindex = 13 or block_regindex = 14 or
+                                (cpu_mode_fiq = '1' and block_regindex >= 8 and block_regindex <= 12))) else '0';
 
    bank_raddr_hi  <= bank_new when execute_switchregs = '1' else
                      0        when bank_read_user = '1' else
@@ -1240,8 +1249,8 @@ begin
             if (execute_writeback_r17 = '1') then
                regs(17) <= msr_writebackvalue;
             end if;
-            -- execute_writeback_userreg writes r8 to r14 of bank 0 (see bank_we);
-            -- for the other registers nothing is written, which does happen in the armwrestler test
+            -- execute_writeback_userreg writes r8 to r14 of bank 0 (see bank_we
+            -- and block_userbank)
 
 if (execute_saveState = '1' or cpu_mode_user_system = '1') then
                regs(17) <= regs(16); -- User mode reads SPSR as CPSR
@@ -3129,7 +3138,7 @@ if (execute_saveState = '1' or cpu_mode_user_system = '1') then
                            end if;
                         end if;
                         
-                        if (execute_block_usermoderegs = '1' and cpu_mode /= CPUMODE_USER and cpu_mode /= CPUMODE_SYSTEM) then
+                        if (block_userbank = '1') then
                            case (block_regindex) is
                               when 8  => block_writevalue <= bank_r8_rd;  -- bank 0, see bank_read_user
                               when 9  => block_writevalue <= bank_r9_rd;
@@ -3137,13 +3146,12 @@ if (execute_saveState = '1' or cpu_mode_user_system = '1') then
                               when 11 => block_writevalue <= bank_r11_rd;
                               when 12 => block_writevalue <= bank_r12_rd;
                               when 13 => block_writevalue <= bank_r13_rd;
-                              when 14 => block_writevalue <= bank_r14_rd;
-when others => block_writevalue <= (others => '0'); -- never happens in armwrestler or suite...
+                              when others => block_writevalue <= bank_r14_rd;
                            end case;
                         elsif (block_regindex = 15) then  -- pc is +6/12 for block writes
                            block_writevalue     <= block_pc_next;  
-                        elsif (first_mem_access = '0' and to_integer(unsigned(execute_Rn_op1)) = block_regindex) then
-                           block_writevalue     <= endaddressRlist;
+                        elsif (first_mem_access = '0' and execute_datatransfer_writeback = '1' and to_integer(unsigned(execute_Rn_op1)) = block_regindex) then
+                           block_writevalue     <= endaddressRlist; -- the base as it will be written back
                         else
                            block_writevalue     <= regs_third;
                         end if;
@@ -3212,7 +3220,7 @@ when others => block_writevalue <= (others => '0'); -- never happens in armwrest
                            end if;
                            calc_result <= unsigned(gb_bus_din);
                            executebus  <= '0';
-                           if (execute_block_usermoderegs = '1' and cpu_mode /= CPUMODE_USER and cpu_mode /= CPUMODE_SYSTEM) then
+                           if (block_userbank = '1') then
                               execute_writeback_userreg <= '1';
                            else
                               execute_writeback_calc    <= '1';
