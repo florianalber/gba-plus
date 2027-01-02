@@ -4,9 +4,14 @@
 //  - outside the picture the color bits carry "set scaler slot" with the slot asked for, on
 //    every clock, also with Picture Brightness at its darkest;
 //  - the time text sits at (4,4) in the 3x5 font, white, on a box two pixels wider than the
-//    text on each side in which the picture is darkened to 3/8, and nothing else changes;
-//  - the text does not show on the loading screen and leaves the icons for fast forward,
-//    slow motion and rewind alone, the orange of the rewind icon included.
+//    text on each side in which the picture is darkened to 3/8, without the box's four corner
+//    pixels, and nothing else changes;
+//  - the text does not show on the loading screen and stays as it is beside every icon (fast
+//    forward, slow motion, rewind, macro, lock); the icons keep their colours on the lines they
+//    share with it;
+//  - while rewinding, every other line of the game is at 3/4 and whole bands are at 3/8, and
+//    nothing else of the game changes;
+//  - the signature stands where it should on this path, whose pixels take two clocks.
 //
 // The glyphs are read from the font ROM, so this checks where and which, not the drawing of
 // a digit. Pictures of the corner go to the log; with +ppm=<prefix> whole frames are written.
@@ -22,16 +27,17 @@ module tb_video_adapter_time;
   reg  [14:0] data = 0;
   reg         we = 0;
   reg  [2:0]  ind = 0, level = 0, tlen = 0, slot = 0;
-  reg         load = 0;
+  reg         load = 0, sgo = 0;
   reg  [23:0] ttxt = 0;
   wire [23:0] rgb;
   wire        de, vs, hs, skip;
 
   video_adapter dut(.clk_sys(clk), .clk_vid(clk), .reset(reset),
     .pixel_addr(addr), .pixel_data(data), .pixel_we(we), .lock_enable(1'b0),
-    .ind_state(ind), .load_on(load), .load_save(1'b0), .load_err(2'd0), .load_progress(8'd128),
+    .ind_state(ind), .rew_level(3'd7), .sign_go(sgo),
+    .load_on(load), .load_save(1'b0), .load_err(2'd0), .load_progress(8'd128), .load_mbytes(6'd8),
     .load_title("POKEMON RUBY"), .brightness(level),
-    .time_len(tlen), .time_txt(ttxt), .scaler_slot(slot),
+    .time_len(tlen), .time_txt(ttxt), .time_blink(1'b0), .scaler_slot(slot),
     .video_rgb(rgb), .video_de(de), .video_vs(vs), .video_hs(hs), .video_skip(skip));
 
   // ---- the font, for the expected picture ----
@@ -94,7 +100,8 @@ module tb_video_adapter_time;
     integer ci, col, code;
     begin
       expected = base;
-      if (len != 0 && px >= 2 && px < 5 + 4*len && py >= 2 && py < 11) begin
+      if (len != 0 && px >= 2 && px < 5 + 4*len && py >= 2 && py < 11 &&
+          !((px == 2 || px == 4 + 4*len) && (py == 2 || py == 10))) begin
         expected = dimmed(base);
         if (px >= 4 && py >= 4 && py < 9) begin
           ci  = (px - 4) / 4;
@@ -149,7 +156,23 @@ module tb_video_adapter_time;
     end
   endtask
 
-  integer same, s, orange;
+  integer same, s, orange, white, accent, grey, bad, nbands, row0, row1;
+  reg [23:0] base;
+  function [23:0] quarter(input [23:0] o);
+    quarter = {2'b0, o[23:18], 2'b0, o[15:10], 2'b0, o[7:2]};
+  endfunction
+  // A pixel of the game with the text 23:59 on, outside the icon's corner. The text and its
+  // box sit on the untouched game (3/8 wins); elsewhere rewind puts every other line at 3/4
+  // and a band at 3/8.
+  function [23:0] model(input integer mx, input integer my, input integer st, input band);
+    reg [23:0] g;
+    begin
+      g     = plain[my*W + mx];
+      model = expected(mx, my, g, 5, ttxt);
+      if (model === g && st == 4)
+        model = band ? dimmed(g) : (my % 2 == 1) ? g - quarter(g) : g;
+    end
+  endfunction
   initial begin
     // the font
     for (i = 0; i < 11; i = i + 1)
@@ -178,27 +201,88 @@ module tb_video_adapter_time;
     tlen = 3'd4; ttxt = {4'd0, 4'd10, 4'd0, 4'd7, 4'd0, 4'd0};  keep(1);
     compare("0:07", 4, ttxt, 0);
 
-    // with each icon (2x, 3x, 0.5x, rewind): the icon stays as it is without the text. The
-    // icon shares its lines with the text, and the rewind icon has a color of its own.
-    for (s = 1; s <= 4; s = s + 1) begin
-      tlen = 3'd0; ind = s[2:0]; keep(2);
-      same = 0; orange = 0;
-      for (i = 0; i < W*H; i = i + 1) begin
-        if (icon[i] !== plain[i]) same = same + 1;
-        if (icon[i] === 24'hFFBD4A) orange = orange + 1;
+    // With each icon (2x, 3x, 0.5x, rewind, macro, lock). The icons move, so two frames are
+    // not alike: the icon's corner is counted by colour, everything else is compared pixel
+    // by pixel. While rewinding, every other line of the game is at 3/4 and bands of two
+    // lines are at 3/8; the box of the text is at 3/8 of the game as always.
+    tlen = 3'd5; ttxt = {4'd2, 4'd3, 4'd10, 4'd5, 4'd9, 4'd0};
+    for (s = 1; s <= 6; s = s + 1) begin
+      ind = s[2:0];
+      wait_frames(6);                          // it has slid in
+      for (i = 0; i < W*H; i = i + 1) shot[i] = cap[i];
+      bad = 0; nbands = 0;
+      for (y = 0; y < H; y = y + 1) begin
+        row0 = 0; row1 = 0;                    // pixels that differ, without and with a band here
+        for (x = 0; x < W; x = x + 1)
+          if (!(x >= W - 20 && y < 14)) begin
+            if (shot[y*W + x] !== model(x, y, s, 1'b0)) row0 = row0 + 1;
+            if (shot[y*W + x] !== model(x, y, s, 1'b1)) row1 = row1 + 1;
+          end
+        if (row0 != 0) begin
+          if (s == 4 && row1 == 0) nbands = nbands + 1;
+          else begin bad = bad + 1; if (bad < 4) $display("  icon state %0d: line %0d differs in %0d pixels", s, y, row0); end
+        end
       end
-      if (same < 10) begin $display("no icon drawn in state %0d", s); errors = errors + 1; end
-      if ((orange >= 10) != (s == 4)) begin
-        $display("state %0d: %0d orange pixels; only the rewind icon is orange", s, orange);
-        errors = errors + 1;
-      end
-      tlen = 3'd5; ttxt = {4'd2, 4'd3, 4'd10, 4'd5, 4'd9, 4'd0};  keep(1);
-      $display("icon state %0d:", s);
-      compare("23:59 and icon", 5, ttxt, 1); ppm(s == 4 ? "rewind" : "icon");
+      white = 0; orange = 0; accent = 0; grey = 0;
+      for (y = 0; y < 14; y = y + 1)
+        for (x = W - 20; x < W; x = x + 1)
+          case (shot[y*W + x])
+            24'hFFFFFF: white  = white + 1;
+            24'hFFBD4A: orange = orange + 1;
+            24'hBD8CFF: accent = accent + 1;
+            24'h7B7B84: grey   = grey + 1;
+            default: ;
+          endcase
+      case (s)
+        1:       same = white + accent == 32 && orange == 0 && grey == 0;
+        2:       same = white + accent == 48 && orange == 0 && grey == 0;
+        3:       same = (white == 12 && accent == 0) || (white == 0 && accent == 16);
+        4:       same = orange + white == 32 && orange >= 16 && accent == 0 && nbands >= 4 && nbands <= 6;
+        5:       same = white == 18 && accent + grey == 16 && orange == 0;
+        default: same = grey == 16 && orange == 25 && white == 0;
+      endcase
+      $display("icon state %0d: %0d lines differ; icon %0d white, %0d orange, %0d violet, %0d grey; %0d band lines",
+               s, bad, white, orange, accent, grey, nbands);
+      if (bad != 0 || !same || (s != 4 && nbands != 0)) errors = errors + 1;
+      ppm(s == 4 ? "rewind" : s == 5 ? "macro" : s == 6 ? "lock" : "icon");
     end
-    ind = 3'd0;
+    ind = 3'd0; tlen = 3'd0;
+    wait_frames(9);                            // the icon's shadow has gone
+    for (i = 0; i < W*H; i = i + 1) shot[i] = cap[i];
+    same = 0;
+    for (i = 0; i < W*H; i = i + 1) if (shot[i] !== plain[i]) same = same + 1;
+    $display("after the icons: %0d pixels differ from the game", same);
+    if (same != 0) errors = errors + 1;
+
+    // the signature: "GBA+" in the bottom right corner, its last column where the icons end
+    sgo = 1; wait_frames(3);
+    for (i = 0; i < W*H; i = i + 1) shot[i] = cap[i];
+    ppm("sign");
+    same = 0; white = 0; accent = 0;
+    for (y = 0; y < H; y = y + 1)
+      for (x = 0; x < W; x = x + 1) begin
+        if (shot[y*W + x] !== plain[y*W + x]) begin
+          same = same + 1;
+          if (x < W - 30 || x > W - 6 || y < H - 13 || y > H - 5) same = same + 1000;   // outside its box
+        end
+        if (shot[y*W + x] === 24'hFFFFFF) white = white + 1;
+        if (shot[y*W + x] === 24'hBD8CFF) accent = accent + 1;
+      end
+    $display("signature: %0d pixels changed, %0d white, %0d violet", same, white, accent);
+    if (same < 100 || same >= 1000 || accent != 9 || white < 40 ||
+        shot[(H - 9)*W + W - 9] !== 24'hBD8CFF || shot[(H - 9)*W + W - 7] !== 24'hBD8CFF ||
+        shot[(H - 9)*W + W - 6] !== dimmed(plain[(H - 9)*W + W - 6]) ||
+        shot[(H - 12)*W + W - 28] !== 24'hFFFFFF ||
+        shot[(H - 12)*W + W - 29] !== dimmed(plain[(H - 12)*W + W - 29])) begin
+      $display("the signature is not where it should be"); errors = errors + 1;
+    end
+    sgo = 0; wait_frames(3);
+    same = 0;
+    for (i = 0; i < W*H; i = i + 1) if (cap[i] !== plain[i]) same = same + 1;
+    if (same != 0) begin $display("the signature stays after the game stopped (%0d pixels)", same); errors = errors + 1; end
 
     // darkest picture: the text is dimmed with it, the blanking is not (checked on every clock)
+    ttxt = {4'd2, 4'd3, 4'd10, 4'd5, 4'd9, 4'd0};
     level = 3'd4; tlen = 3'd0; keep(2);
     tlen = 3'd5; keep(1);
     same = 0;

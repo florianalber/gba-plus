@@ -2,6 +2,37 @@
 
 Each `## vX.Y.Z` section becomes the notes of that GitHub release.
 
+## Unreleased
+
+Not yet tested on a Pocket: everything in this section.
+
+### Changed
+
+- **Icons that move.** The speed icon slides in from the edge and leaves its
+  shadow for a moment when it goes. At 2x and 3x a light in the core's colour
+  runs through the arrows, and at 0.5x the hollow arrow fills and empties
+  slowly.
+- **Rewind you can see.** While you rewind, the picture has the lines of a
+  tape and a darker band that climbs. The two orange arrows show how much of
+  the 15 seconds is left: they empty from the top and blink when you have
+  reached the end.
+- **Macro and lock.** An arrow with an M shows while a macro plays. A lock
+  shows when Y or X does nothing, because a link partner is there or a
+  cartridge is saving.
+- **Show Time** has a box with round corners, and the colon of Clock blinks.
+- **"GBA+"** stands in the bottom right corner for two seconds when a game
+  starts from a ROM file.
+- **Loading screen of Play Cartridge.** The cartridge has one of six colours,
+  chosen by the game's title, and a gleam runs over it when the copy is done.
+  The line below counts the megabytes copied instead of a percentage.
+
+### Fixed
+
+- **Loading screen of Play Cartridge.** The cartridge no longer fills to the
+  top and drops back to half at 4, 8 and 16 MB; it only ever rises. An empty
+  slot says "NO CARTRIDGE", a failed copy "COPY FAILED" and a failed save
+  backup "BACKUP FAILED", where "100%" stood before.
+
 ## v0.6.1
 
 Not yet tested on a Pocket: Fill Screen on a TV in the Dock. Still untested

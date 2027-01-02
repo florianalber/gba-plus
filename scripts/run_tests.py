@@ -132,6 +132,17 @@ def main() -> int:
             vvp,
         ],
     )
+    run(
+        root,
+        [
+            python,
+            "tests/overlay/run.py",
+            "--iverilog",
+            iverilog,
+            "--vvp",
+            vvp,
+        ],
+    )
     for area in ("playtime", "rumble"):
         run(
             root,

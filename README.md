@@ -45,13 +45,13 @@ Compared with K3V GBA v0.1.5:
 | Rewind | Hold X to step back through the last 15 seconds (4 snapshots per second). Always on. |
 | Throttled fast forward and slow motion | **Fast Forward Speed**: 2x (default), 3x, or 0.5x slow motion on the same button. |
 | No BIOS intro | The game starts at once instead of after the GBA logo and chime. The BIOS is still used for the game's BIOS calls. |
-| Speed icon | A small icon in the top right corner while fast forward (two or three arrows), slow motion (a hollow arrow) or rewind (orange arrows back) is on. |
+| Speed icon | A small icon in the top right corner while fast forward (two or three arrows with a running light), slow motion (a hollow arrow) or rewind (orange arrows back) is on. The rewind arrows empty as the 15 seconds run out, and the picture gets the lines of a tape. An arrow with an M shows while a macro plays, a lock when Y or X is held off by a link partner or a saving cartridge. |
 | Phase-locked video | The output raster is locked to the GBA's frame, which removes up to one frame of random input lag. |
 | Save protection on exit | Quitting a game while it is still writing its save no longer leaves a half-erased flash sector in the save file. |
 | EWRAM write fix | Byte writes to work RAM no longer read the word back first. Fixes the warbling audio in Golden Sun. |
 | SDRAM timing | Refresh and precharge timing follow the memory datasheet (tRP, tRFC). |
 | GPIO fix for RTC games | The cartridge GPIO registers only cover the ROM once the game enables them. |
-| Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory behind a loading screen with the game's title, saves and cartridge hardware are used live. |
+| Play Cartridge | Plays a GBA cartridge from the Pocket's slot: the ROM is copied into memory behind a loading screen with the game's title and the megabytes copied, saves and cartridge hardware are used live. The cartridge on the loading screen has one of six colours, chosen by the title. |
 | Macros | Select + X plays a button sequence from `macro.bin`, for example a soft reset up to a shiny encounter. Written as text on the converter page `tools/macro/index.html`. |
 | Automatic RTC detection | ROM hacks with a real-time clock are recognized by their first clock command, so there is no RTC override setting to forget. |
 | Cartridge save backup | Before a cartridge game starts, the save on the cartridge is copied to a file on the SD card ("SAVE > SD" on the loading screen). |
@@ -178,8 +178,8 @@ copies at once. A second file, `..._L<0-7>.sav`, has a digit that changes every
 24 days, so a copy from months ago is still there when a battery has died
 unnoticed. The files are plain saves (512 bytes, 8, 64 or 128 KiB) that
 emulators and other cores read. An empty save chip is not copied. If the
-copy fails, the loading screen turns red for a moment and the game starts
-anyway; nothing on the cartridge is changed by the copy. If the folder
+copy fails, the loading screen turns red and says "BACKUP FAILED" for a
+moment, and the game starts anyway; nothing on the cartridge is changed by the copy. If the folder
 `/Saves/gba/common/` does not exist, `/Saves/gba/florianalber.GBAPlus/` is
 used; the Pocket does not create either of them for this. With **Protect
 Cartridge Save** on, the core sends nothing to the save chip, so only SRAM
