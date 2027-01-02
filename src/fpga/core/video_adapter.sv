@@ -38,12 +38,16 @@ module video_adapter (
     input  wire        lock_enable,   // clk_sys domain: 1 = steer raster to GPU (off during fast-forward)
 
     // Pictures the core draws itself (screen_overlay.sv), any clock domain, sampled once per frame:
-    // the Fast Forward / rewind icon and the loading screen for a physical cartridge.
-    input  wire [2:0]  ind_state,     // 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind
+    // the icon (Fast Forward, rewind, macro, lock), the signature at a game's start and the
+    // loading screen for a physical cartridge.
+    input  wire [2:0]  ind_state,     // 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind, 5 macro, 6 blocked
+    input  wire [2:0]  rew_level,     // rewind: snapshots left, 0 (none) .. 7 (all)
+    input  wire        sign_go,       // a game from a file runs: its rising edge shows the signature
     input  wire        load_on,
     input  wire        load_save,     // the save is being written to the SD card
-    input  wire [1:0]  load_err,      // 0 fine, 1 failed (red), 2 warning (yellow)
+    input  wire [1:0]  load_err,      // 0 fine, 1 copy failed (red), 2 no cartridge (yellow), 3 backup failed (red)
     input  wire [7:0]  load_progress, // copy progress, 0..255
+    input  wire [5:0]  load_mbytes,   // megabytes copied so far
     input  wire [95:0] load_title,    // header 0xA0..0xAB, first character in the top byte
 
     input  wire [2:0]  brightness,    // clk_vid domain: menu "Picture Brightness" (picture_dim.sv)
@@ -52,6 +56,7 @@ module video_adapter (
     // sampled once per frame.
     input  wire [2:0]  time_len,      // characters, 0 = none
     input  wire [23:0] time_txt,      // 4 bits each, first in the top bits: 0-9, 10 = ":"
+    input  wire        time_blink,    // the colon blinks (time of day)
 
     // clk_vid domain: which entry of video.json "scaler_modes" the Pocket scales the picture
     // with (menu "Fill Screen"). All entries are 240x160; they differ in
@@ -242,7 +247,7 @@ module video_adapter (
     // It answers 3 clocks after the pixel it is given, so it gets the active
     // flag 3 clocks before the output stage and lines up with active_d1. It
     // sits behind the color correction, so its colors are exact.
-    wire        ovl_px, ovl_dim;
+    wire        ovl_px, ovl_dim, ovl_dim2;
     wire [23:0] ovl_rgb;
     screen_overlay #(
         .TITLE_N  ( 12 ),
@@ -251,9 +256,11 @@ module video_adapter (
         .CREDIT   ( "GBA-PLUS BY FLORIAN ALBER" ),
         .W        ( 240 ),       // fixed size: saves the layout logic
         .H        ( 160 ),
-        .TEXT     ( 1 ),         // title, percentage and credit line
+        .TEXT     ( 1 ),         // title, megabytes and credit line
         .LEAN     ( 0 ),
-        .CLOCK    ( 1 )          // time of day or play time in the game
+        .CLOCK    ( 1 ),         // time of day or play time in the game
+        .SIGN     ( 1 ),         // "GBA+"
+        .MBYTES   ( 1 )          // the ROM's size is not known before the copy ends
     ) overlay (
         .clk        ( clk_vid ),
         .ce         ( vid_ce ),
@@ -263,17 +270,27 @@ module video_adapter (
         .save_phase ( load_save ),
         .load_err   ( load_err ),
         .progress   ( load_progress ),
+        .mbytes     ( load_mbytes ),
         .title      ( load_title ),
         .state      ( ind_state ),
+        .rew_level  ( rew_level ),
+        .sign_go    ( sign_go ),
         .time_len   ( time_len ),
         .time_txt   ( time_txt ),
+        .time_blink ( time_blink ),
         .ovl_px     ( ovl_px ),
         .ovl_rgb    ( ovl_rgb ),
-        .ovl_dim    ( ovl_dim )
+        .ovl_dim    ( ovl_dim ),
+        .ovl_dim2   ( ovl_dim2 ),
+        .ovl_load   ( )              // the loading screen covers every pixel by itself here
     );
     wire [23:0] rgb_shaded = {r8, g8, b8};
+    // 3/8 of the picture: shadows, the box of the time text, the bands while rewinding
     wire [23:0] rgb_dim    = {2'b0, rgb_shaded[23:18], 2'b0, rgb_shaded[15:10], 2'b0, rgb_shaded[7:2]}
                            + {3'b0, rgb_shaded[23:19], 3'b0, rgb_shaded[15:11], 3'b0, rgb_shaded[7:3]};
+    // 3/4 of the picture: every other line while rewinding
+    wire [23:0] rgb_dim2   = rgb_shaded
+                           - {2'b0, rgb_shaded[23:18], 2'b0, rgb_shaded[15:10], 2'b0, rgb_shaded[7:2]};
 
     // === Scaler slot ===
     // Outside the picture the color bits carry a command for the Pocket's scaler: function
@@ -284,7 +301,8 @@ module video_adapter (
     // === Picture Brightness (picture_dim.sv) ===
     // Last step, so it also covers the icon and the loading screen. It passes the scaler
     // command through unchanged.
-    wire [23:0] rgb_full = !active_d1 ? rgb_blank : ovl_px ? ovl_rgb : ovl_dim ? rgb_dim : rgb_shaded;
+    wire [23:0] rgb_full = !active_d1 ? rgb_blank : ovl_px ? ovl_rgb : ovl_dim ? rgb_dim :
+                           ovl_dim2 ? rgb_dim2 : rgb_shaded;
     wire [23:0] rgb_out;
     picture_dim dim (
         .level   ( brightness ),

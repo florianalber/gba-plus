@@ -71,7 +71,8 @@ module rewind_ctrl #(
     output wire        ew_wr_ok,     // it may be issued
 
     output wire        pause,        // hold the core (between rewind steps)
-    output wire        active        // rewinding: mute audio, ignore pad
+    output wire        active,       // rewinding: mute audio, ignore pad
+    output reg   [2:0] level = 0     // for the icon: snapshots left to step back to, 0 (none) .. 7 (all)
 );
 
     // Slot DWORD offset = gba_savestates address: 0 = header, 2.. = entries in
@@ -84,6 +85,13 @@ module rewind_ctrl #(
     reg [5:0] head  = 0;   // slot the next capture goes to
     reg [5:0] count = 0;   // valid slots ending at head - 1
     reg       discard = 0; // a reset hit while a capture was in flight
+
+    // The newest snapshot is the picture that stands, so one alone leaves
+    // nothing to go back to. The steps fit the ring of 62.
+    always @(posedge clk)
+        level <= count >= 6'd55 ? 3'd7 : count >= 6'd46 ? 3'd6 : count >= 6'd38 ? 3'd5 :
+                 count >= 6'd29 ? 3'd4 : count >= 6'd20 ? 3'd3 : count >= 6'd11 ? 3'd2 :
+                 count >= 6'd2  ? 3'd1 : 3'd0;
 
     wire [5:0] head_next = (head == SLOT_COUNT - 6'd1) ? 6'd0 : head + 6'd1;
     wire [5:0] head_prev = (head == 6'd0) ? SLOT_COUNT - 6'd1 : head - 6'd1;

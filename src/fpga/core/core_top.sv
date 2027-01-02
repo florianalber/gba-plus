@@ -1449,14 +1449,22 @@ wire [7:0]  imp_wdata;
 wire        imp_start  = cart_play_s & cart_copy_done & cart_copy_ok & save_mem_ready & reset_n_s;
 wire        imp_active = imp_start & ~imp_finished;
 // Loading screen while the ROM is copied. The ROM's size is not known before
-// the copy ends, so the bar fills up to the next common size (4, 8, 16 or
-// 32 MB) and starts again at half when the copy passes it.
+// the copy ends, so the screen counts the megabytes copied so far, and the
+// cartridge fills half of what is left with every doubling: half full at
+// 4 MB, three quarters at 8 MB, seven eighths at 16 MB. It never falls back.
+// cart_rom_end follows the copy and stops behind the last block the Game Pak
+// drove, so the count ends on the ROM's size.
 wire        cart_load_on  = cart_boot_wait;
 wire        cart_load_save = cart_play_s & cart_copy_done & cart_copy_ok & ~backup_bad;
-wire [1:0]  cart_load_err = cart_nopak ? 2'd2 : ((cart_copy_done & ~cart_copy_ok) | backup_bad) ? 2'd1 : 2'd0;
-wire [7:0]  cart_load_progress = cart_copy_addr[24] ? cart_copy_addr[24:17] :
-                                 cart_copy_addr[23] ? cart_copy_addr[23:16] :
-                                 cart_copy_addr[22] ? cart_copy_addr[22:15] : cart_copy_addr[21:14];
+// 1 the copy failed, 2 no Game Pak, 3 the backup of its save failed
+wire [1:0]  cart_load_err = cart_nopak ? 2'd2 : (cart_copy_done & ~cart_copy_ok) ? 2'd1 :
+                            backup_bad ? 2'd3 : 2'd0;
+wire [7:0]  cart_load_progress = cart_rom_end[25] ? 8'hFF :
+                                 cart_rom_end[24] ? {3'b111, cart_rom_end[23:19]} :
+                                 cart_rom_end[23] ? {3'b110, cart_rom_end[22:18]} :
+                                 cart_rom_end[22] ? {2'b10,  cart_rom_end[21:16]} :
+                                                    {1'b0,   cart_rom_end[21:15]};
+wire [5:0]  cart_load_mbytes = cart_rom_end[25:20];
 
 synch_3 s_cart_play(osnotify_cart_play, cart_play_s, clk_sys);
 synch_3 s_cart_sel(osnotify_cart_sel, cart_sel_s, clk_sys);
@@ -2154,7 +2162,12 @@ wire [15:0] pixel_out_addr;
 wire [14:0] pixel_out_data;
 wire        pixel_out_we;
 wire        video_lock_en;   // raster phase lock, off during fast-forward (assigned in Section 6)
-reg  [2:0]  ind_state = 3'd0; // icon in the picture: 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind (Section 6)
+reg  [2:0]  ind_state = 3'd0; // icon in the picture: 0 none, 1 2x, 2 3x, 3 0.5x, 4 rewind, 5 macro, 6 blocked (Section 6)
+wire [2:0]  rewind_level;     // snapshots left, for the rewind icon (Section 7)
+// Signature: when a game from a file starts. A Game Pak has shown the core's
+// name on its loading screen.
+reg         sign_go = 1'b0;
+always @(posedge clk_sys) sign_go <= gba_running & ~cart_play_s;
 
 video_adapter video_out (
     .clk_sys    ( clk_sys ),
@@ -2167,14 +2180,18 @@ video_adapter video_out (
     .lock_enable( video_lock_en ),
 
     .ind_state       ( ind_state ),
+    .rew_level       ( rewind_level ),
+    .sign_go         ( sign_go ),
     .load_on         ( cart_load_on ),
     .load_save       ( cart_load_save ),
     .load_err        ( cart_load_err ),
     .load_progress   ( cart_load_progress ),
+    .load_mbytes     ( cart_load_mbytes ),
     .load_title      ( cart_hdr_text[127:32] ),
     .brightness      ( brightness_v ),
     .time_len        ( time_len ),
     .time_txt        ( time_txt ),
+    .time_blink      ( time_mode == 2'd1 ),
     .scaler_slot     ( scaler_slot_v ),
 
     .video_rgb  ( video_rgb ),
@@ -2263,6 +2280,7 @@ macro_player macro (
 wire pad_on = ~rewind_active & ~macro_active;
 `else
 wire       gba_vblank;
+wire       macro_active = 1'b0;
 wire [9:0] macro_keys = 10'd0;
 wire rewind_button = cont1_key_s[6];
 wire pad_on = ~rewind_active;
@@ -2347,11 +2365,16 @@ assign video_lock_en = ~fast_forward;
 
 // Fast-forward is always silent: the sound engine runs sped up there, and
 // neither the raised pitch nor a time-stretched version was good enough.
-// Icon in the top right corner while Fast Forward, slow motion or rewind is on (video_adapter.sv)
+// Icon in the top right corner while Fast Forward, slow motion or rewind is on (video_adapter.sv).
+// It also answers where the picture used to say nothing: a macro that plays (5), and a lock (6)
+// while Y or X is held but Fast Forward and rewind rest, because the cartridge is saving or a
+// link partner is there.
+wire ind_blocked = (ff_button | rewind_button) & (cart_ff_hold | link_hold);
 always @(posedge clk_sys)
-    ind_state <= rewind_active  ? 3'd4 :
-                 !fast_forward  ? 3'd0 :
-                 ff_speed_s == 2'd0 ? 3'd3 : ff_speed_s == 2'd2 ? 3'd2 : 3'd1;
+    ind_state <= rewind_active ? 3'd4 :
+                 fast_forward  ? (ff_speed_s == 2'd0 ? 3'd3 : ff_speed_s == 2'd2 ? 3'd2 : 3'd1) :
+                 ind_blocked   ? 3'd6 :
+                 macro_active  ? 3'd5 : 3'd0;
 
 assign ff_audio_l = (fast_forward || rewind_active) ? 16'h0 : sound_out_left;
 assign ff_audio_r = (fast_forward || rewind_active) ? 16'h0 : sound_out_right;
@@ -2438,7 +2461,8 @@ rewind_ctrl rewind (
     .ew_wr_ok    ( rw_ew_wr_ok ),
 
     .pause       ( rw_pause ),
-    .active      ( rewind_active )
+    .active      ( rewind_active ),
+    .level       ( rewind_level )
 );
 wire        ss_busy;         // savestate_busy from gba_top
 wire        ss_loading;      // Phase 1+2 active — pause core to prevent SDRAM contention
